@@ -40,6 +40,7 @@ import (
 	policyv1beta1 "k8s.io/api/policy/v1beta1"
 	storagev1 "k8s.io/api/storage/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
+	"k8s.io/apimachinery/pkg/api/meta"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/labels"
 	utilerrors "k8s.io/apimachinery/pkg/util/errors"
@@ -165,6 +166,10 @@ const (
 	GetPvDetailsMaxRetries = 3
 	// VolumeDetachPollInterval is the interval in which to recheck if the volume is detached from the node
 	VolumeDetachPollInterval = time.Second * 5
+
+	// pdbUnhealthyGracePeriod is the duration to wait for an unhealthy workload's
+	// PDB to recover before reporting a PDB violation error for the pod eviction.
+	pdbUnhealthyGracePeriod = 5 * time.Minute
 
 	daemonsetFatal      = "DaemonSet-managed pods (use --ignore-daemonsets to ignore)"
 	daemonsetWarning    = "Ignoring DaemonSet-managed pods"
@@ -795,7 +800,7 @@ func (o *Options) evictPodsWithPVInternal(
 					)
 					returnCh <- pdbErr
 					o.checkAndDeleteWorker(volumeAttachmentEventCh)
-					return
+					continue
 				}
 			}
 
@@ -1280,7 +1285,7 @@ func isMisconfiguredPdb(pdb *policyv1.PodDisruptionBudget) bool {
 
 // isPdbViolatedByUnhealthyWorkload returns true if the PDB would allow disruptions under normal
 // healthy conditions, but currently blocks eviction (DisruptionsAllowed == 0) because one or
-// more pods are unready/unhealthy.
+// more pods are unready/unhealthy for longer than pdbUnhealthyGracePeriod.
 func isPdbViolatedByUnhealthyWorkload(pdb *policyv1.PodDisruptionBudget) bool {
 	if pdb.ObjectMeta.Generation != pdb.Status.ObservedGeneration {
 		return false
@@ -1292,9 +1297,18 @@ func isPdbViolatedByUnhealthyWorkload(pdb *policyv1.PodDisruptionBudget) bool {
 	cannotDisrupt := pdb.Status.DisruptionsAllowed == 0
 	noDisruptedPods := len(pdb.Status.DisruptedPods) == 0
 
-	return hasPods && // Only check PDBs that currently have Pods
+	if !(hasPods && // Only check PDBs that currently have Pods
 		isProperlyConfigured && // Only check PDBs that mathematically allow disruptions
-		hasUnhealthyPods && // Only check PDBs where worflow is degraded
+		hasUnhealthyPods && // Only check PDBs where workflow is degraded
 		cannotDisrupt && // Only check PDBs where eviction is currently blocked by the budget
-		noDisruptedPods // Only check PDBs that have **no** `DisruptedPods`
+		noDisruptedPods) { // Only check PDBs that have **no** `DisruptedPods`
+		return false
+	}
+
+	cond := meta.FindStatusCondition(pdb.Status.Conditions, policyv1.DisruptionAllowedCondition)
+	if cond != nil && cond.Status == metav1.ConditionFalse && !cond.LastTransitionTime.IsZero() {
+		return time.Since(cond.LastTransitionTime.Time) >= pdbUnhealthyGracePeriod
+	}
+
+	return true
 }

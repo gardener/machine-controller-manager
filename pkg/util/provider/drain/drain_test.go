@@ -1244,7 +1244,7 @@ var _ = Describe("isMisconfiguredPdb", func() {
 var _ = Describe("isPdbViolatedByUnhealthyWorkload", func() {
 	Context("Non violated PDB", Ordered, func() {
 		var pdb *policyv1.PodDisruptionBudget
-		Context("normal", func() {
+		Context("when workload is healthy", func() {
 			It("returns false", func() {
 				pdb = &policyv1.PodDisruptionBudget{
 					ObjectMeta: metav1.ObjectMeta{
@@ -1259,10 +1259,15 @@ var _ = Describe("isPdbViolatedByUnhealthyWorkload", func() {
 						DesiredHealthy:     2, // `MinAvailable`
 						CurrentHealthy:     3,
 						DisruptionsAllowed: 1, // `CurrentHealthy` - `DesiredHealthy`
+						Conditions: []metav1.Condition{
+							{
+								Type:               policyv1.DisruptionAllowedCondition,
+								Status:             metav1.ConditionTrue,
+								LastTransitionTime: metav1.Now(),
+							},
+						},
 					},
 				}
-
-				// All healthy and `DisruptionsAllowed` > 0 -> not misconfigured
 				Expect(isPdbViolatedByUnhealthyWorkload(pdb)).To(BeFalse())
 			})
 		})
@@ -1270,9 +1275,8 @@ var _ = Describe("isPdbViolatedByUnhealthyWorkload", func() {
 
 	Context("Violated PDB", Ordered, func() {
 		var pdb *policyv1.PodDisruptionBudget
-		Context("Workload degraded (replacement pod not becoming ready)", func() {
-			It("returns true", func() {
-				// 3 replicas with minAvailable: 2, but 1 pod crashed (CurrentHealthy: 2)
+		Context("Workload degraded within grace period", func() {
+			It("returns false", func() {
 				pdb = &policyv1.PodDisruptionBudget{
 					ObjectMeta: metav1.ObjectMeta{
 						Generation: 1,
@@ -1285,9 +1289,24 @@ var _ = Describe("isPdbViolatedByUnhealthyWorkload", func() {
 						ExpectedPods:       3,
 						DesiredHealthy:     2,
 						CurrentHealthy:     2,
-						DisruptionsAllowed: 0, // `CurrentHealthy` - `DesiredHealthy`
+						DisruptionsAllowed: 0,
+						Conditions: []metav1.Condition{
+							{
+								Type:               policyv1.DisruptionAllowedCondition,
+								Status:             metav1.ConditionFalse,
+								LastTransitionTime: metav1.NewTime(time.Now().Add(-pdbUnhealthyGracePeriod / 2)),
+							},
+						},
 					},
 				}
+
+				Expect(isPdbViolatedByUnhealthyWorkload(pdb)).To(BeFalse())
+			})
+		})
+		Context("Workload degraded beyond grace period", func() {
+			It("returns true", func() {
+				pdb.Status.Conditions[0].LastTransitionTime = metav1.NewTime(time.Now().Add(-pdbUnhealthyGracePeriod - time.Second))
+
 				Expect(isPdbViolatedByUnhealthyWorkload(pdb)).To(BeTrue())
 			})
 		})
@@ -1296,9 +1315,18 @@ var _ = Describe("isPdbViolatedByUnhealthyWorkload", func() {
 				// Pod starts up and passes readiness probes
 				pdb.Status.CurrentHealthy = 3
 				pdb.Status.DisruptionsAllowed = 1
-
-				// Workload is healthy again not violated
+				pdb.Status.Conditions[0].Status = metav1.ConditionTrue
+				pdb.Status.Conditions[0].LastTransitionTime = metav1.Now()
 				Expect(isPdbViolatedByUnhealthyWorkload(pdb)).To(BeFalse())
+			})
+		})
+		Context("Workload degraded without DisruptionAllowed condition", func() {
+			It("returns true as fallback", func() {
+				pdb.Status.CurrentHealthy = 2
+				pdb.Status.DisruptionsAllowed = 0
+				pdb.Status.Conditions = nil
+
+				Expect(isPdbViolatedByUnhealthyWorkload(pdb)).To(BeTrue())
 			})
 		})
 	})
