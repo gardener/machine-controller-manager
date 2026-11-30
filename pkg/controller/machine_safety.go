@@ -46,7 +46,7 @@ func (c *controller) reconcileClusterMachineSafetyOvershooting(_ string) error {
 	klog.V(4).Infof("reconcileClusterMachineSafetyOvershooting: Start")
 	defer klog.V(4).Infof("reconcileClusterMachineSafetyOvershooting: End, reSync-Period: %v", reSyncAfter)
 
-	err := c.checkAndFreezeORUnfreezeMachineSets(ctx)
+	err := c.checkAndFreezeOrUnfreezeMachineSets(ctx)
 	if err != nil {
 		klog.Errorf("SafetyController: %v", err)
 	}
@@ -194,9 +194,9 @@ func (c *controller) syncMachineDeploymentFreezeState(ctx context.Context) error
 	return nil
 }
 
-// checkAndFreezeORUnfreezeMachineSets freezes/unfreezes machineSets/machineDeployments
+// checkAndFreezeOrUnfreezeMachineSets freezes/unfreezes machineSets/machineDeployments
 // which have much greater than desired number of replicas of machine objects
-func (c *controller) checkAndFreezeORUnfreezeMachineSets(ctx context.Context) error {
+func (c *controller) checkAndFreezeOrUnfreezeMachineSets(ctx context.Context) error {
 	machineSets, err := c.machineSetLister.List(labels.Everything())
 	if err != nil {
 		klog.Error("SafetyController: Error while trying to LIST machineSets - ", err)
@@ -213,12 +213,10 @@ func (c *controller) checkAndFreezeORUnfreezeMachineSets(ctx context.Context) er
 		fullyLabeledReplicasCount := int32(0)
 		templateLabel := labels.Set(machineSet.Spec.Template.Labels).AsSelectorPreValidated()
 		for _, machine := range filteredMachines {
-			if templateLabel.Matches(labels.Set(machine.Labels)) &&
-				len(machine.OwnerReferences) >= 1 {
-				for i := range machine.OwnerReferences {
-					if machine.OwnerReferences[i].Name == machineSet.Name {
-						fullyLabeledReplicasCount++
-					}
+			if templateLabel.Matches(labels.Set(machine.Labels)) {
+				controllerRef := metav1.GetControllerOf(machine)
+				if controllerRef != nil && controllerRef.UID == machineSet.UID {
+					fullyLabeledReplicasCount++
 				}
 			}
 		}
@@ -255,7 +253,7 @@ func (c *controller) checkAndFreezeORUnfreezeMachineSets(ctx context.Context) er
 		}
 
 		klog.V(4).Infof(
-			"checkAndFreezeORUnfreezeMachineSets: MS:%q LowerThreshold:%d FullyLabeledReplicas:%d HigherThreshold:%d",
+			"checkAndFreezeOrUnfreezeMachineSets: MS:%q LowerThreshold:%d FullyLabeledReplicas:%d HigherThreshold:%d",
 			machineSet.Name,
 			lowerThreshold,
 			fullyLabeledReplicasCount,
