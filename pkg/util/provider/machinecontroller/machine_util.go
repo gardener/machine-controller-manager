@@ -231,7 +231,10 @@ func filterNodeConditions(conditions []v1.NodeCondition) []v1.NodeCondition {
 	for _, c := range conditions {
 		if v1alpha1.AllowedNodeConditionTypes.Has(c.Type) {
 			filtered = append(filtered, c)
+		} else {
+			klog.V(4).Infof("Filtering out node condition of type %q as it is not allowed", c.Type)
 		}
+
 	}
 	return filtered
 }
@@ -1474,13 +1477,13 @@ func (c *controller) drainNodeForInPlace(ctx context.Context, machine *v1alpha1.
 		readOnlyFileSystemCondition, nodeReadyCondition v1.NodeCondition
 
 		// Initialization
-		maxEvictRetries                             = int32(math.Min(float64(*c.getEffectiveMaxEvictRetries(machine)), c.getEffectiveDrainTimeout(machine).Seconds()/drain.PodEvictionRetryInterval.Seconds()))
-		pvDetachTimeOut                             = c.safetyOptions.PvDetachTimeout.Duration
-		pvReattachTimeOut                           = c.safetyOptions.PvReattachTimeout.Duration
-		timeOutDuration                             = c.getEffectiveDrainTimeout(machine).Duration
-		forceDrainLabelPresent                      = machine.Labels["force-drain"] == "True"
-		nodeName                                    = machine.Labels[v1alpha1.NodeLabelKey]
-		nodeNotReadyDuration = 5 * time.Minute
+		maxEvictRetries        = int32(math.Min(float64(*c.getEffectiveMaxEvictRetries(machine)), c.getEffectiveDrainTimeout(machine).Seconds()/drain.PodEvictionRetryInterval.Seconds()))
+		pvDetachTimeOut        = c.safetyOptions.PvDetachTimeout.Duration
+		pvReattachTimeOut      = c.safetyOptions.PvReattachTimeout.Duration
+		timeOutDuration        = c.getEffectiveDrainTimeout(machine).Duration
+		forceDrainLabelPresent = machine.Labels["force-drain"] == "True"
+		nodeName               = machine.Labels[v1alpha1.NodeLabelKey]
+		nodeNotReadyDuration   = 5 * time.Minute
 	)
 
 	for _, condition := range machine.Status.Conditions {
@@ -1611,12 +1614,12 @@ func (c *controller) drainNode(ctx context.Context, deleteMachineRequest *driver
 		readOnlyFileSystemCondition, nodeReadyCondition v1.NodeCondition
 
 		// Initialization
-		machine                                   = deleteMachineRequest.Machine
-		maxEvictRetries                           = int32(math.Min(float64(*c.getEffectiveMaxEvictRetries(machine)), c.getEffectiveDrainTimeout(machine).Seconds()/drain.PodEvictionRetryInterval.Seconds()))
-		pvDetachTimeOut                           = c.safetyOptions.PvDetachTimeout.Duration
-		pvReattachTimeOut                         = c.safetyOptions.PvReattachTimeout.Duration
-		timeOutDuration                           = c.getEffectiveDrainTimeout(deleteMachineRequest.Machine).Duration
-		nodeName                                  = machine.Labels[v1alpha1.NodeLabelKey]
+		machine              = deleteMachineRequest.Machine
+		maxEvictRetries      = int32(math.Min(float64(*c.getEffectiveMaxEvictRetries(machine)), c.getEffectiveDrainTimeout(machine).Seconds()/drain.PodEvictionRetryInterval.Seconds()))
+		pvDetachTimeOut      = c.safetyOptions.PvDetachTimeout.Duration
+		pvReattachTimeOut    = c.safetyOptions.PvReattachTimeout.Duration
+		timeOutDuration      = c.getEffectiveDrainTimeout(deleteMachineRequest.Machine).Duration
+		nodeName             = machine.Labels[v1alpha1.NodeLabelKey]
 		nodeNotReadyDuration = 5 * time.Minute
 	)
 
@@ -2701,13 +2704,13 @@ func (c *controller) drainPreservedNode(ctx context.Context, machine *v1alpha1.M
 		readOnlyFileSystemCondition, nodeReadyCondition v1.NodeCondition
 
 		// Initialization
-		maxEvictRetries                             = int32(math.Min(float64(*c.getEffectiveMaxEvictRetries(machine)), c.getEffectiveDrainTimeout(machine).Seconds()/drain.PodEvictionRetryInterval.Seconds()))
-		pvDetachTimeOut                             = c.safetyOptions.PvDetachTimeout.Duration
-		pvReattachTimeOut                           = c.safetyOptions.PvReattachTimeout.Duration
-		timeOutDuration                             = c.getEffectiveDrainTimeout(machine).Duration
-		forceDrainLabelPresent                      = machine.Labels["force-drain"] == "True"
-		nodeName                                    = machine.Labels[v1alpha1.NodeLabelKey]
-		nodeNotReadyDuration = 5 * time.Minute
+		maxEvictRetries        = int32(math.Min(float64(*c.getEffectiveMaxEvictRetries(machine)), c.getEffectiveDrainTimeout(machine).Seconds()/drain.PodEvictionRetryInterval.Seconds()))
+		pvDetachTimeOut        = c.safetyOptions.PvDetachTimeout.Duration
+		pvReattachTimeOut      = c.safetyOptions.PvReattachTimeout.Duration
+		timeOutDuration        = c.getEffectiveDrainTimeout(machine).Duration
+		forceDrainLabelPresent = machine.Labels["force-drain"] == "True"
+		nodeName               = machine.Labels[v1alpha1.NodeLabelKey]
+		nodeNotReadyDuration   = 5 * time.Minute
 	)
 	if nodeName == "" {
 		klog.Warningf("(drainNode) machine %q has no node name. Skipping drain.", machine.Name)
