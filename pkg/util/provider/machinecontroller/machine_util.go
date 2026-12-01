@@ -968,10 +968,10 @@ func (c *controller) reconcileMachineHealth(ctx context.Context, machine *v1alph
 			cloneDirty = true
 		}
 	} else {
-		populatedConditions, removedConditions, isChanged := nodeConditionsHaveChanged(machine.Status.Conditions, node.Status.Conditions)
+		filteredNodeConditions := c.filterNodeConditions(machine, node.Status.Conditions)
+		populatedConditions, removedConditions, isChanged := nodeConditionsHaveChanged(machine.Status.Conditions, filteredNodeConditions)
 		if isChanged {
-			clone.Status.Conditions = node.Status.Conditions
-
+			clone.Status.Conditions = filteredNodeConditions
 			klog.V(3).Infof("Conditions of node %q backing machine %q with providerID %q have changed.\nAdded/Updated Conditions:\n\n%s\nRemoved Conditions:\n\n%s\n", getNodeName(machine), machine.Name, getProviderID(machine), getFormattedNodeConditions(populatedConditions), getFormattedNodeConditions(removedConditions))
 			cloneDirty = true
 		}
@@ -1463,20 +1463,19 @@ func (c *controller) drainNodeForInPlace(ctx context.Context, machine *v1alpha1.
 		readOnlyFileSystemCondition, nodeReadyCondition v1.NodeCondition
 
 		// Initialization
-		maxEvictRetries                             = int32(math.Min(float64(*c.getEffectiveMaxEvictRetries(machine)), c.getEffectiveDrainTimeout(machine).Seconds()/drain.PodEvictionRetryInterval.Seconds()))
-		pvDetachTimeOut                             = c.safetyOptions.PvDetachTimeout.Duration
-		pvReattachTimeOut                           = c.safetyOptions.PvReattachTimeout.Duration
-		timeOutDuration                             = c.getEffectiveDrainTimeout(machine).Duration
-		forceDrainLabelPresent                      = machine.Labels["force-drain"] == "True"
-		nodeName                                    = machine.Labels[v1alpha1.NodeLabelKey]
-		nodeNotReadyDuration                        = 5 * time.Minute
-		ReadonlyFilesystem     v1.NodeConditionType = "ReadonlyFilesystem"
+		maxEvictRetries        = int32(math.Min(float64(*c.getEffectiveMaxEvictRetries(machine)), c.getEffectiveDrainTimeout(machine).Seconds()/drain.PodEvictionRetryInterval.Seconds()))
+		pvDetachTimeOut        = c.safetyOptions.PvDetachTimeout.Duration
+		pvReattachTimeOut      = c.safetyOptions.PvReattachTimeout.Duration
+		timeOutDuration        = c.getEffectiveDrainTimeout(machine).Duration
+		forceDrainLabelPresent = machine.Labels["force-drain"] == "True"
+		nodeName               = machine.Labels[v1alpha1.NodeLabelKey]
+		nodeNotReadyDuration   = 5 * time.Minute
 	)
 
 	for _, condition := range machine.Status.Conditions {
 		if condition.Type == v1.NodeReady {
 			nodeReadyCondition = condition
-		} else if condition.Type == ReadonlyFilesystem {
+		} else if condition.Type == v1alpha1.NodeReadonlyFilesystem {
 			readOnlyFileSystemCondition = condition
 		}
 	}
@@ -1601,14 +1600,13 @@ func (c *controller) drainNode(ctx context.Context, deleteMachineRequest *driver
 		readOnlyFileSystemCondition, nodeReadyCondition v1.NodeCondition
 
 		// Initialization
-		machine                                   = deleteMachineRequest.Machine
-		maxEvictRetries                           = int32(math.Min(float64(*c.getEffectiveMaxEvictRetries(machine)), c.getEffectiveDrainTimeout(machine).Seconds()/drain.PodEvictionRetryInterval.Seconds()))
-		pvDetachTimeOut                           = c.safetyOptions.PvDetachTimeout.Duration
-		pvReattachTimeOut                         = c.safetyOptions.PvReattachTimeout.Duration
-		timeOutDuration                           = c.getEffectiveDrainTimeout(deleteMachineRequest.Machine).Duration
-		nodeName                                  = machine.Labels[v1alpha1.NodeLabelKey]
-		nodeNotReadyDuration                      = 5 * time.Minute
-		ReadonlyFilesystem   v1.NodeConditionType = "ReadonlyFilesystem"
+		machine              = deleteMachineRequest.Machine
+		maxEvictRetries      = int32(math.Min(float64(*c.getEffectiveMaxEvictRetries(machine)), c.getEffectiveDrainTimeout(machine).Seconds()/drain.PodEvictionRetryInterval.Seconds()))
+		pvDetachTimeOut      = c.safetyOptions.PvDetachTimeout.Duration
+		pvReattachTimeOut    = c.safetyOptions.PvReattachTimeout.Duration
+		timeOutDuration      = c.getEffectiveDrainTimeout(deleteMachineRequest.Machine).Duration
+		nodeName             = machine.Labels[v1alpha1.NodeLabelKey]
+		nodeNotReadyDuration = 5 * time.Minute
 	)
 
 	if labelValue, exists := machine.Labels["force-deletion"]; exists {
@@ -1631,7 +1629,7 @@ func (c *controller) drainNode(ctx context.Context, deleteMachineRequest *driver
 	for _, condition := range machine.Status.Conditions {
 		if condition.Type == v1.NodeReady {
 			nodeReadyCondition = condition
-		} else if condition.Type == ReadonlyFilesystem {
+		} else if condition.Type == v1alpha1.NodeReadonlyFilesystem {
 			readOnlyFileSystemCondition = condition
 		}
 	}
@@ -2182,6 +2180,26 @@ func (c *controller) getEffectiveNodeConditions(machine *v1alpha1.Machine) *stri
 	return effectiveNodeConditions
 }
 
+// filterNodeConditions returns only conditions whose type is in v1alpha1.AllowedNodeConditionTypes
+// or in Spec.MachineConfiguration.NodeConditions for the machine.
+func (c *controller) filterNodeConditions(machine *v1alpha1.Machine, conditions []v1.NodeCondition) []v1.NodeCondition {
+	allowed := sets.New(v1alpha1.AllowedNodeConditionTypes.UnsortedList()...)
+	for _, t := range strings.Split(*c.getEffectiveNodeConditions(machine), ",") {
+		if t != "" {
+			allowed.Insert(v1.NodeConditionType(t))
+		}
+	}
+	filtered := make([]v1.NodeCondition, 0, len(conditions))
+	for _, cond := range conditions {
+		if allowed.Has(cond.Type) {
+			filtered = append(filtered, cond)
+		} else {
+			klog.V(4).Infof("Filtering out node condition of type %q as it is not allowed", cond.Type)
+		}
+	}
+	return filtered
+}
+
 // UpdateNodeTerminationCondition updates termination condition on the node object
 func (c *controller) UpdateNodeTerminationCondition(ctx context.Context, machine *v1alpha1.Machine) error {
 	if machine.Status.CurrentStatus.Phase == "" || machine.Status.CurrentStatus.Phase == v1alpha1.MachineCrashLoopBackOff {
@@ -2692,14 +2710,13 @@ func (c *controller) drainPreservedNode(ctx context.Context, machine *v1alpha1.M
 		readOnlyFileSystemCondition, nodeReadyCondition v1.NodeCondition
 
 		// Initialization
-		maxEvictRetries                             = int32(math.Min(float64(*c.getEffectiveMaxEvictRetries(machine)), c.getEffectiveDrainTimeout(machine).Seconds()/drain.PodEvictionRetryInterval.Seconds()))
-		pvDetachTimeOut                             = c.safetyOptions.PvDetachTimeout.Duration
-		pvReattachTimeOut                           = c.safetyOptions.PvReattachTimeout.Duration
-		timeOutDuration                             = c.getEffectiveDrainTimeout(machine).Duration
-		forceDrainLabelPresent                      = machine.Labels["force-drain"] == "True"
-		nodeName                                    = machine.Labels[v1alpha1.NodeLabelKey]
-		nodeNotReadyDuration                        = 5 * time.Minute
-		ReadonlyFilesystem     v1.NodeConditionType = "ReadonlyFilesystem"
+		maxEvictRetries        = int32(math.Min(float64(*c.getEffectiveMaxEvictRetries(machine)), c.getEffectiveDrainTimeout(machine).Seconds()/drain.PodEvictionRetryInterval.Seconds()))
+		pvDetachTimeOut        = c.safetyOptions.PvDetachTimeout.Duration
+		pvReattachTimeOut      = c.safetyOptions.PvReattachTimeout.Duration
+		timeOutDuration        = c.getEffectiveDrainTimeout(machine).Duration
+		forceDrainLabelPresent = machine.Labels["force-drain"] == "True"
+		nodeName               = machine.Labels[v1alpha1.NodeLabelKey]
+		nodeNotReadyDuration   = 5 * time.Minute
 	)
 	if nodeName == "" {
 		klog.Warningf("(drainNode) machine %q has no node name. Skipping drain.", machine.Name)
@@ -2709,7 +2726,7 @@ func (c *controller) drainPreservedNode(ctx context.Context, machine *v1alpha1.M
 	for _, condition := range machine.Status.Conditions {
 		if condition.Type == v1.NodeReady {
 			nodeReadyCondition = condition
-		} else if condition.Type == ReadonlyFilesystem {
+		} else if condition.Type == v1alpha1.NodeReadonlyFilesystem {
 			readOnlyFileSystemCondition = condition
 		}
 	}
