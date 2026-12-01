@@ -225,20 +225,6 @@ func nodeConditionsHaveChanged(oldConditions []v1.NodeCondition, newConditions [
 	return addedOrUpdatedConditions, removedConditions, len(addedOrUpdatedConditions) != 0 || len(removedConditions) != 0
 }
 
-// filterNodeConditions returns only conditions whose type is in v1alpha1.AllowedNodeConditionTypes,
-func filterNodeConditions(conditions []v1.NodeCondition) []v1.NodeCondition {
-	filtered := make([]v1.NodeCondition, 0, len(conditions))
-	for _, c := range conditions {
-		if v1alpha1.AllowedNodeConditionTypes.Has(c.Type) {
-			filtered = append(filtered, c)
-		} else {
-			klog.V(4).Infof("Filtering out node condition of type %q as it is not allowed", c.Type)
-		}
-
-	}
-	return filtered
-}
-
 func mergeDataMaps(in map[string][]byte, dataMaps ...map[string][]byte) map[string][]byte {
 	out := make(map[string][]byte)
 
@@ -982,7 +968,7 @@ func (c *controller) reconcileMachineHealth(ctx context.Context, machine *v1alph
 			cloneDirty = true
 		}
 	} else {
-		filteredNodeConditions := filterNodeConditions(node.Status.Conditions)
+		filteredNodeConditions := c.filterNodeConditions(machine, node.Status.Conditions)
 		populatedConditions, removedConditions, isChanged := nodeConditionsHaveChanged(machine.Status.Conditions, filteredNodeConditions)
 		if isChanged {
 			clone.Status.Conditions = filteredNodeConditions
@@ -2192,6 +2178,26 @@ func (c *controller) getEffectiveNodeConditions(machine *v1alpha1.Machine) *stri
 		effectiveNodeConditions = &c.nodeConditions
 	}
 	return effectiveNodeConditions
+}
+
+// filterNodeConditions returns only conditions whose type is in v1alpha1.AllowedNodeConditionTypes
+// or in Spec.MachineConfiguration.NodeConditions for the machine.
+func (c *controller) filterNodeConditions(machine *v1alpha1.Machine, conditions []v1.NodeCondition) []v1.NodeCondition {
+	allowed := sets.New(v1alpha1.AllowedNodeConditionTypes.UnsortedList()...)
+	for _, t := range strings.Split(*c.getEffectiveNodeConditions(machine), ",") {
+		if t != "" {
+			allowed.Insert(v1.NodeConditionType(t))
+		}
+	}
+	filtered := make([]v1.NodeCondition, 0, len(conditions))
+	for _, cond := range conditions {
+		if allowed.Has(cond.Type) {
+			filtered = append(filtered, cond)
+		} else {
+			klog.V(4).Infof("Filtering out node condition of type %q as it is not allowed", cond.Type)
+		}
+	}
+	return filtered
 }
 
 // UpdateNodeTerminationCondition updates termination condition on the node object
