@@ -11,7 +11,6 @@ import (
 	v1alpha1 "github.com/gardener/machine-controller-manager/pkg/apis/machine/v1alpha1"
 	"github.com/gardener/machine-controller-manager/pkg/util/provider/metrics"
 	"github.com/prometheus/client_golang/prometheus"
-	v1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/labels"
 )
@@ -41,7 +40,6 @@ func (c *controller) CollectMachineMetrics(ch chan<- prometheus.Metric) {
 		mMeta := machine.ObjectMeta
 		mSpec := machine.Spec
 		updateMachineInfoMetric(mMeta, mSpec)
-		updateMachineStatusConditionMetric(machine, mMeta)
 		updateMachineCSPhaseMetric(machine, mMeta, ch)
 	}
 
@@ -95,35 +93,6 @@ func updateMachineCSPhaseMetric(machine *v1alpha1.Machine, mMeta metav1.ObjectMe
 		mMeta.Name,
 		mMeta.Namespace,
 	)
-}
-
-func updateMachineStatusConditionMetric(machine *v1alpha1.Machine, mMeta metav1.ObjectMeta) {
-	// Delete all existing series for this machine so that condition types no longer present in machine.Status are removed.
-	metrics.MachineStatusCondition.DeletePartialMatch(prometheus.Labels{
-		"name":      mMeta.Name,
-		"namespace": mMeta.Namespace,
-	})
-
-	for _, condition := range machine.Status.Conditions {
-		if !v1alpha1.AllowedNodeConditionTypes.Has(condition.Type) {
-			continue
-		}
-		var status float64
-		switch condition.Status {
-		case v1.ConditionTrue:
-			status = 1
-		case v1.ConditionFalse:
-			status = 0
-		case v1.ConditionUnknown:
-			status = 2
-		}
-
-		metrics.MachineStatusCondition.With(prometheus.Labels{
-			"name":      mMeta.Name,
-			"namespace": mMeta.Namespace,
-			"condition": string(condition.Type),
-		}).Set(status)
-	}
 }
 
 func updateMachineInfoMetric(mMeta metav1.ObjectMeta, mSpec v1alpha1.MachineSpec) {
