@@ -281,6 +281,9 @@ const (
 
 	// NodeReadonlyFilesystem is a node condition type set by the kubelet when a kernel-detected read-only filesystem is observed
 	NodeReadonlyFilesystem corev1.NodeConditionType = "ReadonlyFilesystem"
+
+	// NodeKernelDeadlock is a node condition type set by node-problem-detector when a kernel deadlock is observed
+	NodeKernelDeadlock corev1.NodeConditionType = "KernelDeadlock"
 )
 
 // AllowedNodeConditionTypes is the set of condition types MCM copies from Node into Machine.Status.
@@ -294,6 +297,7 @@ var AllowedNodeConditionTypes = sets.New(
 	NodePreserved,
 	ConditionInstanceDeletionSuspended,
 	NodeReadonlyFilesystem,
+	NodeKernelDeadlock,
 )
 
 // CurrentStatus contains information about the current status of Machine.
