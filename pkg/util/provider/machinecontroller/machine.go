@@ -441,7 +441,7 @@ func (c *controller) triggerCreationFlow(ctx context.Context, createMachineReque
 
 				// we should avoid mutating Secret, since it goes all the way into the Informer's store
 				secretCopy := createMachineRequest.Secret.DeepCopy()
-				if err := c.addBootstrapTokenAndMachineNameToUserData(ctx, machine, secretCopy); err != nil {
+				if err := c.prepareUserDataForMachineCreation(ctx, machine, secretCopy); err != nil {
 					return machineutils.ShortRetry, err
 				}
 				createMachineRequest.Secret = secretCopy

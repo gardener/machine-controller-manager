@@ -39,8 +39,8 @@ var (
 	urlEncodedMachineNamePlaceholder = url.QueryEscape(MachineNamePlaceholder)
 )
 
-// addBootstrapTokenAndMachineNameToUserData replaces the bootstrap token and machine name placeholders in the userData of the given secret.
-func (c *controller) addBootstrapTokenAndMachineNameToUserData(ctx context.Context, machine *v1alpha1.Machine, secret *corev1.Secret) error {
+// prepareUserDataForMachineCreation replaces the bootstrap token and machine name placeholders in the `userData` of the given secret.
+func (c *controller) prepareUserDataForMachineCreation(ctx context.Context, machine *v1alpha1.Machine, secret *corev1.Secret) error {
 	userDataB, exists := secret.Data["userData"]
 	if !exists {
 		// If userData key is not found
@@ -51,10 +51,10 @@ func (c *controller) addBootstrapTokenAndMachineNameToUserData(ctx context.Conte
 	// create bootstrap token if running with target cluster
 	if c.targetCoreClient != nil {
 		bootstrapTokenSecret, err := c.createOrRefreshBootstrapToken(ctx, machine)
-		klog.V(4).Infof("Created bootstrap token with name: %s for machine %s", bootstrapTokenSecret.Name, machine.Name)
 		if err != nil {
 			return err
 		}
+		klog.V(4).Infof("Created bootstrap token with name: %s for machine %s", bootstrapTokenSecret.Name, machine.Name)
 		token := bootstraptokenutil.TokenFromIDAndSecret(
 			string(bootstrapTokenSecret.Data[bootstraptokenapi.BootstrapTokenIDKey]),
 			string(bootstrapTokenSecret.Data[bootstraptokenapi.BootstrapTokenSecretKey]),
@@ -121,12 +121,16 @@ func (c *controller) deleteBootstrapToken(ctx context.Context, machineName strin
 	}
 	_, secretName := getTokenIDAndSecretName(machineName)
 	err := c.targetCoreClient.CoreV1().Secrets(metav1.NamespaceSystem).Delete(ctx, secretName, metav1.DeleteOptions{})
-	if err != nil && apierrors.IsNotFound(err) {
+	if apierrors.IsNotFound(err) {
 		// Object no longer exists and has been deleted
 		return nil
 	}
+	if err != nil {
+		klog.Errorf("could not delete bootstrap token %q for machine %q: %v", secretName, machineName, err)
+		return err
+	}
 	klog.V(4).Infof("Deleted bootstrap token with name: %s for machine %s", secretName, machineName)
-	return err
+	return nil
 }
 
 // generateRandomStringFromCharset generates a cryptographically secure random string of the specified length <n>.
