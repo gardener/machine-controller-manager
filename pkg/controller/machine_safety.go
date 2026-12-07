@@ -210,13 +210,13 @@ func (c *controller) checkAndFreezeOrUnfreezeMachineSets(ctx context.Context) er
 			klog.Error("SafetyController: Error while trying to LIST machines - ", err)
 			return err
 		}
-		fullyLabeledReplicasCount := int32(0)
+		ownedMachineCount := int32(0)
 		templateLabel := labels.Set(machineSet.Spec.Template.Labels).AsSelectorPreValidated()
 		for _, machine := range filteredMachines {
 			if templateLabel.Matches(labels.Set(machine.Labels)) {
 				controllerRef := metav1.GetControllerOf(machine)
 				if controllerRef != nil && controllerRef.UID == machineSet.UID {
-					fullyLabeledReplicasCount++
+					ownedMachineCount++
 				}
 			}
 		}
@@ -256,23 +256,23 @@ func (c *controller) checkAndFreezeOrUnfreezeMachineSets(ctx context.Context) er
 			"checkAndFreezeOrUnfreezeMachineSets: MS:%q LowerThreshold:%d FullyLabeledReplicas:%d HigherThreshold:%d",
 			machineSet.Name,
 			lowerThreshold,
-			fullyLabeledReplicasCount,
+			ownedMachineCount,
 			higherThreshold,
 		)
 
 		machineSetFrozenCondition := GetCondition(&machineSet.Status, v1alpha1.MachineSetFrozen)
 
 		if machineSet.Labels["freeze"] != "True" &&
-			fullyLabeledReplicasCount >= higherThreshold {
+			ownedMachineCount >= higherThreshold {
 			message := fmt.Sprintf(
 				"The number of machines backing MachineSet: %s is %d >= %d which is the Max-ScaleUp-Limit",
 				machineSet.Name,
-				fullyLabeledReplicasCount,
+				ownedMachineCount,
 				higherThreshold,
 			)
 			return c.freezeMachineSetAndDeployment(ctx, machineSet, OverShootingReplicaCount, message)
 
-		} else if fullyLabeledReplicasCount <= lowerThreshold &&
+		} else if ownedMachineCount <= lowerThreshold &&
 			(machineSet.Labels["freeze"] == "True" || machineSetFrozenCondition != nil) {
 			// Unfreeze if number of replicas is less than or equal to lowerThreshold
 			// and freeze label or condition exists on machineSet

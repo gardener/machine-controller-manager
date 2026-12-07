@@ -739,4 +739,102 @@ var _ = Describe("deployment_rolling", func() {
 			}),
 		)
 	})
+
+	Describe("#machineSetsScaledToZero", func() {
+		type data struct {
+			machineSets []*machinev1.MachineSet
+			expect      bool
+		}
+
+		newMachineSetWithReplicas := func(specReplicas, availableReplicas, fullyLabeledReplicas, readyReplicas, statusReplicas int32) *machinev1.MachineSet {
+			return &machinev1.MachineSet{
+				Spec: machinev1.MachineSetSpec{
+					Replicas: specReplicas,
+				},
+				Status: machinev1.MachineSetStatus{
+					AvailableReplicas:    availableReplicas,
+					FullyLabeledReplicas: fullyLabeledReplicas,
+					ReadyReplicas:        readyReplicas,
+					Replicas:             statusReplicas,
+				},
+			}
+		}
+
+		DescribeTable("##table",
+			func(data *data) {
+				stop := make(chan struct{})
+				defer close(stop)
+
+				controller, trackers := createController(stop, testNamespace, nil, nil, nil)
+				defer trackers.Stop()
+				waitForCacheSync(stop, controller)
+
+				result := controller.machineSetsScaledToZero(data.machineSets)
+				Expect(result).To(Equal(data.expect))
+			},
+			Entry("returns true for empty machineset list", &data{
+				machineSets: []*machinev1.MachineSet{},
+				expect:      true,
+			}),
+			Entry("returns true when single machineset has all zero replicas", &data{
+				machineSets: []*machinev1.MachineSet{
+					newMachineSetWithReplicas(0, 0, 0, 0, 0),
+				},
+				expect: true,
+			}),
+			Entry("returns true when multiple machinesets all have zero replicas", &data{
+				machineSets: []*machinev1.MachineSet{
+					newMachineSetWithReplicas(0, 0, 0, 0, 0),
+					newMachineSetWithReplicas(0, 0, 0, 0, 0),
+					newMachineSetWithReplicas(0, 0, 0, 0, 0),
+				},
+				expect: true,
+			}),
+			Entry("returns false when spec replicas is non-zero", &data{
+				machineSets: []*machinev1.MachineSet{
+					newMachineSetWithReplicas(1, 0, 0, 0, 0),
+				},
+				expect: false,
+			}),
+			Entry("returns false when status available replicas is non-zero", &data{
+				machineSets: []*machinev1.MachineSet{
+					newMachineSetWithReplicas(0, 1, 0, 0, 0),
+				},
+				expect: false,
+			}),
+			Entry("returns false when status fully labeled replicas is non-zero", &data{
+				machineSets: []*machinev1.MachineSet{
+					newMachineSetWithReplicas(0, 0, 1, 0, 0),
+				},
+				expect: false,
+			}),
+			Entry("returns false when status ready replicas is non-zero", &data{
+				machineSets: []*machinev1.MachineSet{
+					newMachineSetWithReplicas(0, 0, 0, 1, 0),
+				},
+				expect: false,
+			}),
+			Entry("returns false when status replicas is non-zero", &data{
+				machineSets: []*machinev1.MachineSet{
+					newMachineSetWithReplicas(0, 0, 0, 0, 1),
+				},
+				expect: false,
+			}),
+			Entry("returns false when one of multiple machinesets has non-zero spec replicas", &data{
+				machineSets: []*machinev1.MachineSet{
+					newMachineSetWithReplicas(0, 0, 0, 0, 0),
+					newMachineSetWithReplicas(3, 0, 0, 0, 0),
+					newMachineSetWithReplicas(0, 0, 0, 0, 0),
+				},
+				expect: false,
+			}),
+			Entry("returns false when one of multiple machinesets has non-zero status replicas", &data{
+				machineSets: []*machinev1.MachineSet{
+					newMachineSetWithReplicas(0, 0, 0, 0, 0),
+					newMachineSetWithReplicas(0, 2, 2, 2, 2),
+				},
+				expect: false,
+			}),
+		)
+	})
 })
