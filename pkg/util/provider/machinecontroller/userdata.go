@@ -82,7 +82,7 @@ func (c *controller) prepareUserDataForMachineCreation(ctx context.Context, mach
 	return nil
 }
 
-// Create the token secret if it does not exist yet, otherwise update with a fresh token.
+// createOrRefreshBootstrapToken creates the token secret if it does not exist yet, otherwise update with a fresh token.
 func (c *controller) createOrRefreshBootstrapToken(ctx context.Context, machine *v1alpha1.Machine) (*corev1.Secret, error) {
 	tokenID, secretName := getTokenIDAndSecretName(machine.Name)
 
@@ -107,12 +107,17 @@ func (c *controller) createOrRefreshBootstrapToken(ctx context.Context, machine 
 		},
 	}
 
-	// Create the token secret, falling back to an update if it already exists so the token is refreshed.
-	created, err := c.targetCoreClient.CoreV1().Secrets(metav1.NamespaceSystem).Create(ctx, secret, metav1.CreateOptions{})
-	if apierrors.IsAlreadyExists(err) {
-		return c.targetCoreClient.CoreV1().Secrets(metav1.NamespaceSystem).Update(ctx, secret, metav1.UpdateOptions{})
+	// fetch the token and update, if it exists else create a new one
+	existing, getErr := c.targetCoreClient.CoreV1().Secrets(metav1.NamespaceSystem).Get(ctx, secret.Name, metav1.GetOptions{})
+	if apierrors.IsNotFound(getErr) {
+		created, err := c.targetCoreClient.CoreV1().Secrets(metav1.NamespaceSystem).Create(ctx, secret, metav1.CreateOptions{})
+		return created, err
 	}
-	return created, err
+	if getErr != nil {
+		return nil, getErr
+	}
+	secret.ResourceVersion = existing.ResourceVersion
+	return c.targetCoreClient.CoreV1().Secrets(metav1.NamespaceSystem).Update(ctx, secret, metav1.UpdateOptions{})
 }
 
 func (c *controller) deleteBootstrapToken(ctx context.Context, machineName string) error {
@@ -126,7 +131,6 @@ func (c *controller) deleteBootstrapToken(ctx context.Context, machineName strin
 		return nil
 	}
 	if err != nil {
-		klog.Errorf("could not delete bootstrap token %q for machine %q: %v", secretName, machineName, err)
 		return err
 	}
 	klog.V(4).Infof("Deleted bootstrap token with name: %s for machine %s", secretName, machineName)

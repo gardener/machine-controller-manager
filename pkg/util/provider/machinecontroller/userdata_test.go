@@ -75,7 +75,7 @@ chmod "0640" "/var/lib/gardener-node-agent/credentials/machine-name"
 		}
 	})
 
-	Describe("#addBootstrapTokenAndMachineNameToUserData", func() {
+	Describe("#prepareUserDataForMachineCreation", func() {
 		It("should generate a bootstrap token and replace the magic strings with the token and machine name", func() {
 			Expect(machineController.prepareUserDataForMachineCreation(ctx, machine, userDataSecret)).To(Succeed())
 			Expect(userDataSecret.Data["userData"]).To(Equal(fmt.Appendf(nil, userDataTemplate, getBootstrapToken(), machine.Name)))

@@ -330,6 +330,11 @@ func (c *controller) reconcileClusterMachineTermination(key string) error {
 		return err
 	}
 
+	// Delete bootstrap token associated with the machine
+	if err := c.deleteBootstrapToken(ctx, machine.Name); err != nil {
+		klog.Errorf("cannot delete bootstrap token for machine %q: %v", machine.Name, err)
+	}
+
 	klog.V(2).Infof("reconcileClusterMachineTermination: Start for %q with phase:%q, description:%q",
 		machine.Name, machine.Status.CurrentStatus.Phase, machine.Status.LastOperation.Description)
 	defer klog.V(2).Infof("reconcileClusterMachineTermination: Stop for %q", machine.Name)
@@ -339,11 +344,6 @@ func (c *controller) reconcileClusterMachineTermination(key string) error {
 		klog.Errorf("cannot reconcile machine %q: %s", machine.Name, err)
 		c.enqueueMachineTerminationAfter(machine, time.Duration(retry), err.Error())
 		return nil
-	}
-
-	// Delete bootstrap token associated with the machine
-	if err := c.deleteBootstrapToken(ctx, machine.Name); err != nil {
-		klog.Errorf("cannot delete bootstrap token for machine %q: %v", machine.Name, err)
 	}
 
 	// Process a delete event
