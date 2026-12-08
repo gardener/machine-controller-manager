@@ -48,8 +48,22 @@ func (c *controller) prepareUserDataForMachineCreation(ctx context.Context, mach
 	}
 	userDataS := string(userDataB)
 
+	if strings.Contains(userDataS, MachineNamePlaceholder) {
+		userDataS = strings.ReplaceAll(userDataS, MachineNamePlaceholder, machine.Name)
+	} else if strings.Contains(userDataS, urlEncodedMachineNamePlaceholder) {
+		userDataS = strings.ReplaceAll(userDataS, urlEncodedMachineNamePlaceholder, url.QueryEscape(machine.Name))
+	} else {
+		klog.Warningf("no machine name placeholder found in user-data, nothing to replace! Without machine name , node won't join if node-agent-authorizer is enabled.")
+	}
+
 	// create bootstrap token if running with target cluster
 	if c.targetCoreClient != nil {
+		bootstrapTokenPlaceholderExists := strings.Contains(userDataS, BootstrapTokenPlaceholder)
+		urlEncodedBootstrapTokenPlaceholderExists := strings.Contains(userDataS, urlEncodedBootstrapTokenPlaceholder)
+		if !bootstrapTokenPlaceholderExists && !urlEncodedBootstrapTokenPlaceholderExists {
+			klog.Warningf("no bootstrap token placeholder found in user-data, nothing to replace! Without bootstrap token , node won't join.")
+			return nil
+		}
 		bootstrapTokenSecret, err := c.createOrRefreshBootstrapToken(ctx, machine)
 		if err != nil {
 			return err
@@ -59,22 +73,11 @@ func (c *controller) prepareUserDataForMachineCreation(ctx context.Context, mach
 			string(bootstrapTokenSecret.Data[bootstraptokenapi.BootstrapTokenIDKey]),
 			string(bootstrapTokenSecret.Data[bootstraptokenapi.BootstrapTokenSecretKey]),
 		)
-
-		if strings.Contains(userDataS, BootstrapTokenPlaceholder) {
+		if bootstrapTokenPlaceholderExists {
 			userDataS = strings.ReplaceAll(userDataS, BootstrapTokenPlaceholder, token)
-		} else if strings.Contains(userDataS, urlEncodedBootstrapTokenPlaceholder) {
+		} else if urlEncodedBootstrapTokenPlaceholderExists {
 			userDataS = strings.ReplaceAll(userDataS, urlEncodedBootstrapTokenPlaceholder, url.QueryEscape(token))
-		} else {
-			klog.Warningf("no bootstrap token placeholder found in user-data, nothing to replace! Without bootstrap token , node won't join.")
 		}
-	}
-
-	if strings.Contains(userDataS, MachineNamePlaceholder) {
-		userDataS = strings.ReplaceAll(userDataS, MachineNamePlaceholder, machine.Name)
-	} else if strings.Contains(userDataS, urlEncodedMachineNamePlaceholder) {
-		userDataS = strings.ReplaceAll(userDataS, urlEncodedMachineNamePlaceholder, url.QueryEscape(machine.Name))
-	} else {
-		klog.Info("no machine name placeholder found in user-data, nothing to replace! Without machine name , node won't join if node-agent-authorizer is enabled.")
 	}
 
 	secret.Data["userData"] = []byte(userDataS)
