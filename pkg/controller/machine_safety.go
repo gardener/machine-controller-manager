@@ -253,7 +253,7 @@ func (c *controller) checkAndFreezeOrUnfreezeMachineSets(ctx context.Context) er
 		}
 
 		klog.V(4).Infof(
-			"checkAndFreezeOrUnfreezeMachineSets: MS:%q LowerThreshold:%d FullyLabeledReplicas:%d HigherThreshold:%d",
+			"checkAndFreezeOrUnfreezeMachineSets: MS:%q LowerThreshold:%d ownedMachineCount:%d HigherThreshold:%d",
 			machineSet.Name,
 			lowerThreshold,
 			ownedMachineCount,
