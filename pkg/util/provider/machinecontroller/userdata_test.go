@@ -7,13 +7,16 @@ package controller
 import (
 	"context"
 	"fmt"
+	"time"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/client-go/kubernetes"
 	"k8s.io/client-go/kubernetes/fake"
+	k8stesting "k8s.io/client-go/testing"
 	bootstraptokenapi "k8s.io/cluster-bootstrap/token/api"
 	bootstraptokenutil "k8s.io/cluster-bootstrap/token/util"
 
@@ -107,6 +110,86 @@ chmod "0640" "/var/lib/gardener-node-agent/credentials/machine-name"
 				Expect(machineController.prepareUserDataForMachineCreation(ctx, machine, userDataSecret)).To(Succeed())
 				Expect(userDataSecret.Data["userData"]).To(Equal([]byte("foobar")))
 			})
+		})
+	})
+
+	Describe("#createOrRefreshBootstrapToken", func() {
+		const creationTimeout = 20 * time.Minute
+
+		BeforeEach(func() {
+			machineController.safetyOptions.MachineCreationTimeout = metav1.Duration{Duration: creationTimeout}
+		})
+
+		It("should create a new bootstrap token secret with all required fields", func() {
+			tokenSecret, err := machineController.createOrRefreshBootstrapToken(ctx, machine)
+			Expect(err).NotTo(HaveOccurred())
+			Expect(tokenSecret.Namespace).To(Equal(metav1.NamespaceSystem))
+			Expect(tokenSecret.Name).To(Equal(tokenSecretName))
+			Expect(tokenSecret.Type).To(Equal(bootstraptokenapi.SecretTypeBootstrapToken))
+
+			tokenID, _ := getTokenIDAndSecretName(machine.Name)
+			Expect(string(tokenSecret.Data[bootstraptokenapi.BootstrapTokenIDKey])).To(Equal(tokenID))
+
+			secretKey := string(tokenSecret.Data[bootstraptokenapi.BootstrapTokenSecretKey])
+			Expect(secretKey).To(HaveLen(16))
+			Expect(secretKey).To(MatchRegexp(`^[0-9a-z]+$`))
+
+			Expect(string(tokenSecret.Data[bootstraptokenapi.BootstrapTokenDescriptionKey])).To(ContainSubstring(machine.Name))
+			Expect(string(tokenSecret.Data[bootstraptokenapi.BootstrapTokenUsageAuthentication])).To(Equal("true"))
+			Expect(string(tokenSecret.Data[bootstraptokenapi.BootstrapTokenUsageSigningKey])).To(Equal("true"))
+
+			expiry, parseErr := time.Parse(time.RFC3339, string(tokenSecret.Data[bootstraptokenapi.BootstrapTokenExpirationKey]))
+			Expect(parseErr).NotTo(HaveOccurred())
+			Expect(expiry).To(BeTemporally("~", time.Now().Add(creationTimeout), time.Minute))
+
+			_, getErr := targetCoreClient.CoreV1().Secrets(metav1.NamespaceSystem).Get(ctx, tokenSecretName, metav1.GetOptions{})
+			Expect(getErr).NotTo(HaveOccurred())
+		})
+
+		It("should set BootstrapTokenExtraGroupsKey from bootstrapTokenAuthExtraGroups", func() {
+			machineController.bootstrapTokenAuthExtraGroups = "system:bootstrappers:gardener:machine-controller-manager"
+
+			tokenSecret, err := machineController.createOrRefreshBootstrapToken(ctx, machine)
+			Expect(err).NotTo(HaveOccurred())
+			Expect(string(tokenSecret.Data[bootstraptokenapi.BootstrapTokenExtraGroupsKey])).To(Equal("system:bootstrappers:gardener:machine-controller-manager"))
+		})
+
+		It("should update an existing secret and regenerate the token secret key", func() {
+			tokenID, _ := getTokenIDAndSecretName(machine.Name)
+			existingSecret := &corev1.Secret{
+				ObjectMeta: metav1.ObjectMeta{
+					Name:            tokenSecretName,
+					Namespace:       metav1.NamespaceSystem,
+					ResourceVersion: "42",
+				},
+				Type: bootstraptokenapi.SecretTypeBootstrapToken,
+				Data: map[string][]byte{
+					bootstraptokenapi.BootstrapTokenIDKey:     []byte(tokenID),
+					bootstraptokenapi.BootstrapTokenSecretKey: []byte("oldsecretkey1234"),
+				},
+			}
+			_, err := targetCoreClient.CoreV1().Secrets(metav1.NamespaceSystem).Create(ctx, existingSecret, metav1.CreateOptions{})
+			Expect(err).NotTo(HaveOccurred())
+
+			tokenSecret, err := machineController.createOrRefreshBootstrapToken(ctx, machine)
+			Expect(err).NotTo(HaveOccurred())
+			Expect(tokenSecret.Name).To(Equal(tokenSecretName))
+			Expect(string(tokenSecret.Data[bootstraptokenapi.BootstrapTokenIDKey])).To(Equal(tokenID))
+
+			newSecretKey := string(tokenSecret.Data[bootstraptokenapi.BootstrapTokenSecretKey])
+			Expect(newSecretKey).To(HaveLen(16))
+			Expect(newSecretKey).To(MatchRegexp(`^[0-9a-z]+$`))
+			Expect(newSecretKey).NotTo(Equal("oldsecretkey1234"))
+		})
+
+		It("should return an error when the Get call fails with a non-404 error", func() {
+			fakeClient := targetCoreClient.(*fake.Clientset)
+			fakeClient.PrependReactor("get", "secrets", func(_ k8stesting.Action) (bool, runtime.Object, error) {
+				return true, nil, fmt.Errorf("unexpected get error")
+			})
+
+			_, err := machineController.createOrRefreshBootstrapToken(ctx, machine)
+			Expect(err).To(MatchError("unexpected get error"))
 		})
 	})
 })
