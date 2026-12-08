@@ -85,7 +85,7 @@ func (c *controller) prepareUserDataForMachineCreation(ctx context.Context, mach
 	return nil
 }
 
-// createOrRefreshBootstrapToken creates the token secret if it does not exist yet, otherwise update with a fresh token.
+// createOrRefreshBootstrapToken creates the token secret if it does not exist yet, otherwise updates it with a fresh token.
 func (c *controller) createOrRefreshBootstrapToken(ctx context.Context, machine *v1alpha1.Machine) (*corev1.Secret, error) {
 	tokenID, secretName := getTokenIDAndSecretName(machine.Name)
 
@@ -110,7 +110,7 @@ func (c *controller) createOrRefreshBootstrapToken(ctx context.Context, machine 
 		},
 	}
 
-	// fetch the token and update, if it exists else create a new one
+	// fetch the token and update, if it exists. Else, create a new one.
 	existing, getErr := c.targetCoreClient.CoreV1().Secrets(metav1.NamespaceSystem).Get(ctx, secret.Name, metav1.GetOptions{})
 	if apierrors.IsNotFound(getErr) {
 		created, err := c.targetCoreClient.CoreV1().Secrets(metav1.NamespaceSystem).Create(ctx, secret, metav1.CreateOptions{})
