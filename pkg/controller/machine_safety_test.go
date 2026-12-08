@@ -118,6 +118,8 @@ var _ = Describe("machine_safety", func() {
 				expect: expect{err: false},
 			}),
 
+			// --- no freeze state, count within safe range: neither branch triggers ---
+
 			Entry("machines below lowerThreshold, not frozen - no action", func() *data {
 				ms := makeMachineSet(msName, msReplicas, false, false)
 				return &data{
@@ -148,8 +150,42 @@ var _ = Describe("machine_safety", func() {
 				}
 			}()),
 
+			Entry("machines strictly between lowerThreshold and higherThreshold, not frozen - no action", func() *data {
+				ms := makeMachineSet(msName, msReplicas, false, false)
+				return &data{
+					setup: setup{
+						machineSets: []*machinev1.MachineSet{ms},
+						machines:    newMachinesFromMachineSet(upperThresh-1, ms, &machinev1.MachineStatus{}, nil, nil),
+					},
+					expect: expect{
+						machineSetName:            msName,
+						machineSetFreezeLabel:     false,
+						machineSetFrozenCondition: false,
+					},
+				}
+			}()),
+
+			// --- freeze triggered: count >= higherThreshold and freeze label absent ---
+
 			Entry("machines at higherThreshold, not frozen - freezes machineset", func() *data {
 				ms := makeMachineSet(msName, msReplicas, false, false)
+				return &data{
+					setup: setup{
+						machineSets: []*machinev1.MachineSet{ms},
+						machines:    newMachinesFromMachineSet(upperThresh, ms, &machinev1.MachineStatus{}, nil, nil),
+					},
+					expect: expect{
+						machineSetName:            msName,
+						machineSetFreezeLabel:     true,
+						machineSetFrozenCondition: true,
+					},
+				}
+			}()),
+
+			Entry("machines at higherThreshold, frozen by condition only - freeze fires and adds missing label", func() *data {
+				// The freeze branch checks only label != "True". A condition-only frozen MS has no
+				// freeze label, so the branch fires and repairs the state by adding the label.
+				ms := makeMachineSet(msName, msReplicas, false, true)
 				return &data{
 					setup: setup{
 						machineSets: []*machinev1.MachineSet{ms},
@@ -178,7 +214,42 @@ var _ = Describe("machine_safety", func() {
 				}
 			}()),
 
-			Entry("machines at higherThreshold, already frozen by label - no action", func() *data {
+			Entry("machines above higherThreshold, frozen by condition only - freeze fires and adds missing label", func() *data {
+				// The freeze branch checks only label != "True". A condition-only frozen MS has no
+				// freeze label, so the branch fires and repairs the state by adding the label.
+				ms := makeMachineSet(msName, msReplicas, false, true)
+				return &data{
+					setup: setup{
+						machineSets: []*machinev1.MachineSet{ms},
+						machines:    newMachinesFromMachineSet(upperThresh+2, ms, &machinev1.MachineStatus{}, nil, nil),
+					},
+					expect: expect{
+						machineSetName:            msName,
+						machineSetFreezeLabel:     true,
+						machineSetFrozenCondition: true,
+					},
+				}
+			}()),
+
+			// --- already frozen, count above lowerThreshold: neither branch triggers ---
+
+			Entry("machines strictly between lowerThreshold and higherThreshold, frozen - no action (stays frozen)", func() *data {
+				// lowerThresh=6, upperThresh=8: 7 is strictly between, so neither freeze nor unfreeze is triggered.
+				ms := makeMachineSet(msName, msReplicas, true, true)
+				return &data{
+					setup: setup{
+						machineSets: []*machinev1.MachineSet{ms},
+						machines:    newMachinesFromMachineSet(upperThresh-1, ms, &machinev1.MachineStatus{}, nil, nil),
+					},
+					expect: expect{
+						machineSetName:            msName,
+						machineSetFreezeLabel:     true,
+						machineSetFrozenCondition: true,
+					},
+				}
+			}()),
+
+			Entry("machines at higherThreshold, already frozen by label only - no action", func() *data {
 				ms := makeMachineSet(msName, msReplicas, true, false)
 				return &data{
 					setup: setup{
@@ -193,27 +264,59 @@ var _ = Describe("machine_safety", func() {
 				}
 			}()),
 
-			Entry("machines at lowerThreshold, frozen by label - unfreezes machineset", func() *data {
+			Entry("machines at higherThreshold, frozen by label and condition - no action (stays frozen)", func() *data {
 				ms := makeMachineSet(msName, msReplicas, true, true)
 				return &data{
 					setup: setup{
 						machineSets: []*machinev1.MachineSet{ms},
-						machines:    newMachinesFromMachineSet(lowerThresh, ms, &machinev1.MachineStatus{}, nil, nil),
+						machines:    newMachinesFromMachineSet(upperThresh, ms, &machinev1.MachineStatus{}, nil, nil),
 					},
 					expect: expect{
 						machineSetName:            msName,
-						machineSetFreezeLabel:     false,
+						machineSetFreezeLabel:     true,
+						machineSetFrozenCondition: true,
+					},
+				}
+			}()),
+
+			Entry("machines above higherThreshold, already frozen by label only - no action", func() *data {
+				ms := makeMachineSet(msName, msReplicas, true, false)
+				return &data{
+					setup: setup{
+						machineSets: []*machinev1.MachineSet{ms},
+						machines:    newMachinesFromMachineSet(upperThresh+2, ms, &machinev1.MachineStatus{}, nil, nil),
+					},
+					expect: expect{
+						machineSetName:            msName,
+						machineSetFreezeLabel:     true,
 						machineSetFrozenCondition: false,
 					},
 				}
 			}()),
 
-			Entry("machines below lowerThreshold, frozen by label - unfreezes machineset", func() *data {
+			Entry("machines above higherThreshold, already frozen by label and condition - no action (stays frozen)", func() *data {
 				ms := makeMachineSet(msName, msReplicas, true, true)
 				return &data{
 					setup: setup{
 						machineSets: []*machinev1.MachineSet{ms},
-						machines:    newMachinesFromMachineSet(lowerThresh-2, ms, &machinev1.MachineStatus{}, nil, nil),
+						machines:    newMachinesFromMachineSet(upperThresh+2, ms, &machinev1.MachineStatus{}, nil, nil),
+					},
+					expect: expect{
+						machineSetName:            msName,
+						machineSetFreezeLabel:     true,
+						machineSetFrozenCondition: true,
+					},
+				}
+			}()),
+
+			// --- unfreeze triggered: count <= lowerThreshold and frozen by label or condition ---
+
+			Entry("machines at lowerThreshold, frozen by label only - unfreezes machineset", func() *data {
+				ms := makeMachineSet(msName, msReplicas, true, false)
+				return &data{
+					setup: setup{
+						machineSets: []*machinev1.MachineSet{ms},
+						machines:    newMachinesFromMachineSet(lowerThresh, ms, &machinev1.MachineStatus{}, nil, nil),
 					},
 					expect: expect{
 						machineSetName:            msName,
@@ -238,36 +341,67 @@ var _ = Describe("machine_safety", func() {
 				}
 			}()),
 
-			Entry("machines strictly between lowerThreshold and higherThreshold, frozen - no action (stays frozen)", func() *data {
-				// lowerThresh=6, upperThresh=8: 7 is strictly between, so neither freeze nor unfreeze is triggered.
+			Entry("machines at lowerThreshold, frozen by label and condition - unfreezes machineset", func() *data {
 				ms := makeMachineSet(msName, msReplicas, true, true)
 				return &data{
 					setup: setup{
 						machineSets: []*machinev1.MachineSet{ms},
-						machines:    newMachinesFromMachineSet(upperThresh-1, ms, &machinev1.MachineStatus{}, nil, nil),
+						machines:    newMachinesFromMachineSet(lowerThresh, ms, &machinev1.MachineStatus{}, nil, nil),
 					},
 					expect: expect{
 						machineSetName:            msName,
-						machineSetFreezeLabel:     true,
-						machineSetFrozenCondition: true,
+						machineSetFreezeLabel:     false,
+						machineSetFrozenCondition: false,
 					},
 				}
 			}()),
 
-			Entry("machines at higherThreshold, frozen by label - no action (stays frozen)", func() *data {
+			Entry("machines below lowerThreshold, frozen by label only - unfreezes machineset", func() *data {
+				ms := makeMachineSet(msName, msReplicas, true, false)
+				return &data{
+					setup: setup{
+						machineSets: []*machinev1.MachineSet{ms},
+						machines:    newMachinesFromMachineSet(lowerThresh-2, ms, &machinev1.MachineStatus{}, nil, nil),
+					},
+					expect: expect{
+						machineSetName:            msName,
+						machineSetFreezeLabel:     false,
+						machineSetFrozenCondition: false,
+					},
+				}
+			}()),
+
+			Entry("machines below lowerThreshold, frozen by condition only - unfreezes machineset", func() *data {
+				ms := makeMachineSet(msName, msReplicas, false, true)
+				return &data{
+					setup: setup{
+						machineSets: []*machinev1.MachineSet{ms},
+						machines:    newMachinesFromMachineSet(lowerThresh-2, ms, &machinev1.MachineStatus{}, nil, nil),
+					},
+					expect: expect{
+						machineSetName:            msName,
+						machineSetFreezeLabel:     false,
+						machineSetFrozenCondition: false,
+					},
+				}
+			}()),
+
+			Entry("machines below lowerThreshold, frozen by label and condition - unfreezes machineset", func() *data {
 				ms := makeMachineSet(msName, msReplicas, true, true)
 				return &data{
 					setup: setup{
 						machineSets: []*machinev1.MachineSet{ms},
-						machines:    newMachinesFromMachineSet(upperThresh, ms, &machinev1.MachineStatus{}, nil, nil),
+						machines:    newMachinesFromMachineSet(lowerThresh-2, ms, &machinev1.MachineStatus{}, nil, nil),
 					},
 					expect: expect{
 						machineSetName:            msName,
-						machineSetFreezeLabel:     true,
-						machineSetFrozenCondition: true,
+						machineSetFreezeLabel:     false,
+						machineSetFrozenCondition: false,
 					},
 				}
 			}()),
+
+			// --- MachineDeployment threshold override ---
 
 			Entry("machineset backed by MachineDeployment uses deployment-based threshold", func() *data {
 				// Without MachineDeployment: higherThreshold = 2*3+2 = 8 (would NOT freeze at 6 machines)
