@@ -12,6 +12,7 @@ import (
 	. "github.com/onsi/gomega"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime"
+	"k8s.io/utils/ptr"
 )
 
 var _ = Describe("machine_safety", func() {
@@ -418,6 +419,114 @@ var _ = Describe("machine_safety", func() {
 						machineSetName:            msName,
 						machineSetFreezeLabel:     true,
 						machineSetFrozenCondition: true,
+					},
+				}
+			}()),
+
+			Entry("machines with matching labels but no owner ref are not counted (no freeze)", func() *data {
+				ms := makeMachineSet(msName, msReplicas, false, false)
+				return &data{
+					setup: setup{
+						machineSets: []*machinev1.MachineSet{ms},
+						machines:    newMachines(upperThresh, specTemplate, &machinev1.MachineStatus{}, nil, nil, map[string]string{"key": "value"}),
+					},
+					expect: expect{
+						machineSetName:            msName,
+						machineSetFreezeLabel:     false,
+						machineSetFrozenCondition: false,
+					},
+				}
+			}()),
+
+			Entry("machines with owner ref Controller=nil are not counted (no freeze)", func() *data {
+				// GetControllerOf requires Controller != nil && *Controller == true; a nil Controller is ignored.
+				ms := makeMachineSet(msName, msReplicas, false, false)
+				nonControllerRef := &metav1.OwnerReference{
+					APIVersion:         ms.TypeMeta.APIVersion,
+					Kind:               ms.TypeMeta.Kind,
+					Name:               ms.Name,
+					UID:                ms.UID,
+					BlockOwnerDeletion: ptr.To(true),
+					Controller:         nil,
+				}
+				return &data{
+					setup: setup{
+						machineSets: []*machinev1.MachineSet{ms},
+						machines:    newMachines(upperThresh, specTemplate, &machinev1.MachineStatus{}, nonControllerRef, nil, map[string]string{"key": "value"}),
+					},
+					expect: expect{
+						machineSetName:            msName,
+						machineSetFreezeLabel:     false,
+						machineSetFrozenCondition: false,
+					},
+				}
+			}()),
+
+			Entry("machines with owner ref Controller=false are not counted (no freeze)", func() *data {
+				ms := makeMachineSet(msName, msReplicas, false, false)
+				nonControllerRef := &metav1.OwnerReference{
+					APIVersion:         ms.TypeMeta.APIVersion,
+					Kind:               ms.TypeMeta.Kind,
+					Name:               ms.Name,
+					UID:                ms.UID,
+					BlockOwnerDeletion: ptr.To(true),
+					Controller:         ptr.To(false),
+				}
+				return &data{
+					setup: setup{
+						machineSets: []*machinev1.MachineSet{ms},
+						machines:    newMachines(upperThresh, specTemplate, &machinev1.MachineStatus{}, nonControllerRef, nil, map[string]string{"key": "value"}),
+					},
+					expect: expect{
+						machineSetName:            msName,
+						machineSetFreezeLabel:     false,
+						machineSetFrozenCondition: false,
+					},
+				}
+			}()),
+
+			Entry("machines with controller ref to a different MachineSet UID are not counted (no freeze)", func() *data {
+				ms := makeMachineSet(msName, msReplicas, false, false)
+				differentUID := &metav1.OwnerReference{
+					APIVersion:         ms.TypeMeta.APIVersion,
+					Kind:               ms.TypeMeta.Kind,
+					Name:               ms.Name,
+					UID:                "other-machineset-uid",
+					BlockOwnerDeletion: ptr.To(true),
+					Controller:         ptr.To(true),
+				}
+				return &data{
+					setup: setup{
+						machineSets: []*machinev1.MachineSet{ms},
+						machines:    newMachines(upperThresh, specTemplate, &machinev1.MachineStatus{}, differentUID, nil, map[string]string{"key": "value"}),
+					},
+					expect: expect{
+						machineSetName:            msName,
+						machineSetFreezeLabel:     false,
+						machineSetFrozenCondition: false,
+					},
+				}
+			}()),
+
+			Entry("machines with controller ref to MachineSet but non-matching labels are not counted (no freeze)", func() *data {
+				ms := makeMachineSet(msName, msReplicas, false, false)
+				ownerRef := &metav1.OwnerReference{
+					APIVersion:         ms.TypeMeta.APIVersion,
+					Kind:               ms.TypeMeta.Kind,
+					Name:               ms.Name,
+					UID:                ms.UID,
+					BlockOwnerDeletion: ptr.To(true),
+					Controller:         ptr.To(true),
+				}
+				return &data{
+					setup: setup{
+						machineSets: []*machinev1.MachineSet{ms},
+						machines:    newMachines(upperThresh, specTemplate, &machinev1.MachineStatus{}, ownerRef, nil, map[string]string{"other": "labels"}),
+					},
+					expect: expect{
+						machineSetName:            msName,
+						machineSetFreezeLabel:     false,
+						machineSetFrozenCondition: false,
 					},
 				}
 			}()),
