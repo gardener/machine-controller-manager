@@ -64,7 +64,9 @@ var _ = Describe("machine", func() {
 					Namespace:       testNamespace,
 					ResourceVersion: "1",
 				},
-				Status: v1alpha1.MachineStatus{
+			}
+			testNode = corev1.Node{
+				Status: corev1.NodeStatus{
 					Conditions: []corev1.NodeCondition{
 						{
 							Type:   corev1.NodeDiskPressure,
@@ -89,13 +91,13 @@ var _ = Describe("machine", func() {
 
 		DescribeTable("Checking health of the machine",
 			func(conditionType corev1.NodeConditionType, conditionStatus corev1.ConditionStatus, expected bool) {
-				for i, condition := range testMachine.Status.Conditions {
+				for i, condition := range testNode.Status.Conditions {
 					if condition.Type == conditionType {
-						testMachine.Status.Conditions[i].Status = conditionStatus
+						testNode.Status.Conditions[i].Status = conditionStatus
 						break
 					}
 				}
-				Expect(c.isHealthy(&testMachine)).Should(BeIdenticalTo(expected))
+				Expect(c.isHealthy(&testMachine, &testNode)).Should(BeIdenticalTo(expected))
 			},
 			Entry("with NodeReady is True", corev1.NodeReady, corev1.ConditionTrue, true),
 			Entry("with NodeReady is False", corev1.NodeReady, corev1.ConditionFalse, false),
@@ -2170,6 +2172,20 @@ var _ = Describe("machine", func() {
 						true,
 						metav1.Now(),
 					),
+					nodes: []*corev1.Node{
+						{
+							ObjectMeta: metav1.ObjectMeta{Name: "fakeID-0"},
+							Status: corev1.NodeStatus{
+								Conditions: []corev1.NodeCondition{
+									{
+										Type:               corev1.NodeReady,
+										Status:             corev1.ConditionUnknown,
+										LastTransitionTime: metav1.NewTime(time.Now().Add(-6 * time.Minute)),
+									},
+								},
+							},
+						},
+					},
 				},
 				action: action{
 					machine: "machine-0",
@@ -2272,6 +2288,20 @@ var _ = Describe("machine", func() {
 						true,
 						metav1.Now(),
 					),
+					nodes: []*corev1.Node{
+						{
+							ObjectMeta: metav1.ObjectMeta{Name: "fakeID-0"},
+							Status: corev1.NodeStatus{
+								Conditions: []corev1.NodeCondition{
+									{
+										Type:               "ReadonlyFilesystem",
+										Status:             corev1.ConditionTrue,
+										LastTransitionTime: metav1.NewTime(time.Now().Add(-6 * time.Minute)),
+									},
+								},
+							},
+						},
+					},
 				},
 				action: action{
 					machine: "machine-0",
@@ -2379,6 +2409,25 @@ var _ = Describe("machine", func() {
 						true,
 						metav1.Now(),
 					),
+					nodes: []*corev1.Node{
+						{
+							ObjectMeta: metav1.ObjectMeta{Name: "fakeID-0"},
+							Status: corev1.NodeStatus{
+								Conditions: []corev1.NodeCondition{
+									{
+										Type:               "ReadonlyFilesystem",
+										Status:             corev1.ConditionTrue,
+										LastTransitionTime: metav1.NewTime(time.Now().Add(-6 * time.Minute)),
+									},
+									{
+										Type:               corev1.NodeReady,
+										Status:             corev1.ConditionFalse,
+										LastTransitionTime: metav1.NewTime(time.Now().Add(-6 * time.Minute)),
+									},
+								},
+							},
+						},
+					},
 				},
 				action: action{
 					machine: "machine-0",

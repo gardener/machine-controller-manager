@@ -980,7 +980,7 @@ func (c *controller) reconcileMachineHealth(ctx context.Context, machine *v1alph
 		// we cannot definitively determine if the machine is healthy.
 		// Because if the machine failed to update in-place, the severity of the failure is uncertain.
 		if machine.Status.CurrentStatus.Phase != v1alpha1.MachineInPlaceUpdating && machine.Status.CurrentStatus.Phase != v1alpha1.MachineInPlaceUpdateFailed {
-			if c.isHealthy(clone) {
+			if c.isHealthy(clone, node) {
 				if clone.Status.CurrentStatus.Phase != v1alpha1.MachineRunning && !isPendingMachineWithCriticalComponentsNotReadyTaint(clone, node) {
 					if clone.Status.LastOperation.Type == v1alpha1.MachineOperationCreate &&
 						clone.Status.LastOperation.State != v1alpha1.MachineStateSuccessful {
@@ -1261,15 +1261,14 @@ func (c *controller) deleteMachineFinalizers(ctx context.Context, machine *v1alp
 SECTION
 Helper Functions
 */
-func (c *controller) isHealthy(machine *v1alpha1.Machine) bool {
-	numOfConditions := len(machine.Status.Conditions)
-
-	if numOfConditions == 0 {
+// isHealthy determines whether the machine is healthy based on the live conditions of its backing node.
+func (c *controller) isHealthy(machine *v1alpha1.Machine, node *v1.Node) bool {
+	if node == nil || len(node.Status.Conditions) == 0 {
 		// Kubernetes node object for this machine hasn't been received
 		return false
 	}
 
-	for _, condition := range machine.Status.Conditions {
+	for _, condition := range node.Status.Conditions {
 		if condition.Type == v1.NodeReady && condition.Status != v1.ConditionTrue {
 			// If Kubelet is not ready
 			return false
@@ -1472,16 +1471,14 @@ func (c *controller) drainNodeForInPlace(ctx context.Context, machine *v1alpha1.
 		nodeNotReadyDuration   = 5 * time.Minute
 	)
 
-	for _, condition := range machine.Status.Conditions {
-		if condition.Type == v1.NodeReady {
-			nodeReadyCondition = condition
-		} else if condition.Type == v1alpha1.NodeReadonlyFilesystem {
-			readOnlyFileSystemCondition = condition
-		}
-	}
-
 	// verify and log node object's existence
 	if node, err = c.nodeLister.Get(nodeName); err == nil {
+		if cond := nodeops.GetCondition(node, v1.NodeReady); cond != nil {
+			nodeReadyCondition = *cond
+		}
+		if cond := nodeops.GetCondition(node, v1alpha1.NodeReadonlyFilesystem); cond != nil {
+			readOnlyFileSystemCondition = *cond
+		}
 		klog.V(3).Infof("(drainNode) For node %q, machine %q, nodeReadyCondition: %s, readOnlyFileSystemCondition: %s", nodeName, machine.Name, nodeReadyCondition, readOnlyFileSystemCondition)
 	} else if apierrors.IsNotFound(err) {
 		klog.Warningf("(drainNode) Node %q for machine %q doesn't exist. Skipping drain.", nodeName, machine.Name)
@@ -1626,16 +1623,14 @@ func (c *controller) drainNode(ctx context.Context, deleteMachineRequest *driver
 		}
 		return machineutils.ShortRetry, err
 	}
-	for _, condition := range machine.Status.Conditions {
-		if condition.Type == v1.NodeReady {
-			nodeReadyCondition = condition
-		} else if condition.Type == v1alpha1.NodeReadonlyFilesystem {
-			readOnlyFileSystemCondition = condition
-		}
-	}
-
 	// verify and log node object's existence
-	if _, err := c.nodeLister.Get(nodeName); err == nil {
+	if node, err := c.nodeLister.Get(nodeName); err == nil {
+		if cond := nodeops.GetCondition(node, v1.NodeReady); cond != nil {
+			nodeReadyCondition = *cond
+		}
+		if cond := nodeops.GetCondition(node, v1alpha1.NodeReadonlyFilesystem); cond != nil {
+			readOnlyFileSystemCondition = *cond
+		}
 		klog.V(3).Infof("(drainNode) For node %q, machine %q, nodeReadyCondition: %s, readOnlyFileSystemCondition: %s", nodeName, machine.Name, nodeReadyCondition, readOnlyFileSystemCondition)
 	} else if apierrors.IsNotFound(err) {
 		klog.Warningf("(drainNode) Node %q for machine %q doesn't exist. Skipping drain.", nodeName, machine.Name)
@@ -2189,7 +2184,21 @@ func (c *controller) filterNodeConditions(machine *v1alpha1.Machine, conditions 
 			allowed.Insert(v1.NodeConditionType(t))
 		}
 	}
+
+	nodeConditionTypes := sets.New[v1.NodeConditionType]()
+	for _, cond := range conditions {
+		nodeConditionTypes.Insert(cond.Type)
+	}
+
 	filtered := make([]v1.NodeCondition, 0, len(conditions))
+
+	// Preserve machine only conditions: those present on the machine but not reported by the node.
+	for _, cond := range machine.Status.Conditions {
+		if !nodeConditionTypes.Has(cond.Type) {
+			filtered = append(filtered, cond)
+		}
+	}
+
 	for _, cond := range conditions {
 		if allowed.Has(cond.Type) {
 			filtered = append(filtered, cond)
@@ -2723,17 +2732,15 @@ func (c *controller) drainPreservedNode(ctx context.Context, machine *v1alpha1.M
 		return nil
 	}
 
-	for _, condition := range machine.Status.Conditions {
-		if condition.Type == v1.NodeReady {
-			nodeReadyCondition = condition
-		} else if condition.Type == v1alpha1.NodeReadonlyFilesystem {
-			readOnlyFileSystemCondition = condition
-		}
-	}
-
 	// verify and log node object's existence
-	_, err = c.nodeLister.Get(nodeName)
+	node, err := c.nodeLister.Get(nodeName)
 	if err == nil {
+		if cond := nodeops.GetCondition(node, v1.NodeReady); cond != nil {
+			nodeReadyCondition = *cond
+		}
+		if cond := nodeops.GetCondition(node, v1alpha1.NodeReadonlyFilesystem); cond != nil {
+			readOnlyFileSystemCondition = *cond
+		}
 		klog.V(3).Infof("(drainPreservedNode) For node %q, machine %q, nodeReadyCondition: %s, readOnlyFileSystemCondition: %s", nodeName, machine.Name, nodeReadyCondition, readOnlyFileSystemCondition)
 	} else if apierrors.IsNotFound(err) {
 		klog.Warningf("(drainPreservedNode) Node %q for machine %q doesn't exist. Skipping drain.", nodeName, machine.Name)
