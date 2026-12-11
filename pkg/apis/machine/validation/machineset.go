@@ -28,13 +28,16 @@ func validateMachineSetSpec(spec *machine.MachineSetSpec, fldPath *field.Path) f
 		allErrs = append(allErrs, field.Required(fldPath.Child("replicas"), "Replicas has to be a whole number"))
 	}
 
-	for k, v := range spec.Selector.MatchLabels {
-		if spec.Template.Labels[k] != v {
-			allErrs = append(allErrs, field.Required(fldPath.Child("selector.matchLabels"), "is not matching with spec.template.metadata.labels"))
-			break
+	if spec.Selector == nil {
+		allErrs = append(allErrs, field.Required(fldPath.Child("selector"), "selector is required"))
+	} else {
+		for k, v := range spec.Selector.MatchLabels {
+			if spec.Template.Labels[k] != v {
+				allErrs = append(allErrs, field.Required(fldPath.Child("selector.matchLabels"), "is not matching with spec.template.metadata.labels"))
+				break
+			}
 		}
 	}
-
 	allErrs = append(allErrs, validateClassReference(&spec.Template.Spec.Class, field.NewPath("spec.template.spec.class"))...)
 	return allErrs
 }
