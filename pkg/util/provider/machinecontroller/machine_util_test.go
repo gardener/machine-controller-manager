@@ -5048,4 +5048,106 @@ var _ = Describe("machine_util", func() {
 			}),
 		)
 	})
+
+	Describe("#filterNodeConditions", func() {
+		type setup struct {
+			nodeConditions    string
+			machineConditions []corev1.NodeCondition
+			inputConditions   []corev1.NodeCondition
+		}
+		type expect struct {
+			types []corev1.NodeConditionType
+		}
+		type data struct {
+			setup  setup
+			expect expect
+		}
+
+		cond := func(t corev1.NodeConditionType, status corev1.ConditionStatus) corev1.NodeCondition {
+			return corev1.NodeCondition{Type: t, Status: status}
+		}
+
+		DescribeTable("##table",
+			func(data *data) {
+				c := &controller{nodeConditions: data.setup.nodeConditions}
+				machine := &machinev1.Machine{
+					Status: machinev1.MachineStatus{Conditions: data.setup.machineConditions},
+				}
+
+				filtered := c.filterNodeConditions(machine, data.setup.inputConditions)
+
+				gotTypes := make([]corev1.NodeConditionType, 0, len(filtered))
+				for _, c := range filtered {
+					gotTypes = append(gotTypes, c.Type)
+				}
+				Expect(gotTypes).To(Equal(data.expect.types))
+			},
+			Entry("keeps allowed node conditions and drops disallowed ones", &data{
+				setup: setup{
+					nodeConditions: "ReadonlyFilesystem,KernelDeadlock",
+					inputConditions: []corev1.NodeCondition{
+						cond(corev1.NodeReady, corev1.ConditionTrue),
+						cond("ReadonlyFilesystem", corev1.ConditionFalse),
+						cond("KernelDeadlock", corev1.ConditionFalse),
+						cond("SomeRandomCondition", corev1.ConditionTrue),
+					},
+				},
+				expect: expect{types: []corev1.NodeConditionType{corev1.NodeReady, "ReadonlyFilesystem", "KernelDeadlock"}},
+			}),
+			Entry("preserves a machine-only condition not reported by the node", &data{
+				setup: setup{
+					nodeConditions: "",
+					machineConditions: []corev1.NodeCondition{
+						cond(machinev1.ConditionInstanceDeletionSuspended, corev1.ConditionTrue),
+						cond(corev1.NodeReady, corev1.ConditionTrue),
+					},
+					inputConditions: []corev1.NodeCondition{
+						cond(corev1.NodeReady, corev1.ConditionTrue),
+					},
+				},
+				expect: expect{types: []corev1.NodeConditionType{machinev1.ConditionInstanceDeletionSuspended, corev1.NodeReady}},
+			}),
+			Entry("does not duplicate a condition present on both machine and node", &data{
+				setup: setup{
+					nodeConditions: "",
+					machineConditions: []corev1.NodeCondition{
+						cond(corev1.NodeReady, corev1.ConditionFalse),
+					},
+					inputConditions: []corev1.NodeCondition{
+						cond(corev1.NodeReady, corev1.ConditionTrue),
+					},
+				},
+				expect: expect{types: []corev1.NodeConditionType{corev1.NodeReady}},
+			}),
+			Entry("drops a node-sourced condition removed from the node instead of retaining it as stale", &data{
+				setup: setup{
+					nodeConditions: "",
+					machineConditions: []corev1.NodeCondition{
+						cond(machinev1.NodeKernelDeadlock, corev1.ConditionTrue),
+						cond(corev1.NodeReady, corev1.ConditionTrue),
+					},
+					inputConditions: []corev1.NodeCondition{
+						cond(corev1.NodeReady, corev1.ConditionTrue),
+					},
+				},
+				expect: expect{types: []corev1.NodeConditionType{corev1.NodeReady}},
+			}),
+			Entry("drops a node condition that is not in the allowlist", &data{
+				setup: setup{
+					nodeConditions: "",
+					inputConditions: []corev1.NodeCondition{
+						cond("CustomNotAllowed", corev1.ConditionTrue),
+					},
+				},
+				expect: expect{types: []corev1.NodeConditionType{}},
+			}),
+			Entry("returns empty slice when no conditions and nothing to preserve", &data{
+				setup: setup{
+					nodeConditions:  "",
+					inputConditions: []corev1.NodeCondition{},
+				},
+				expect: expect{types: []corev1.NodeConditionType{}},
+			}),
+		)
+	})
 })
