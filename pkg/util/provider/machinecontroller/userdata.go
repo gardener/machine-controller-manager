@@ -7,6 +7,7 @@ package controller
 import (
 	"context"
 	"crypto/rand"
+	"crypto/sha256"
 	"encoding/hex"
 	"fmt"
 	"math/big"
@@ -38,39 +39,44 @@ var (
 	urlEncodedMachineNamePlaceholder = url.QueryEscape(MachineNamePlaceholder)
 )
 
-func (c *controller) addBootstrapTokenToUserData(ctx context.Context, machine *v1alpha1.Machine, secret *corev1.Secret) error {
-	var (
-		userDataB []byte
-		userDataS string
-		exists    bool
-	)
-
-	if userDataB, exists = secret.Data["userData"]; !exists {
-		// If userData key is not founds
+// prepareUserDataForMachineCreation replaces the bootstrap token and machine name placeholders in the `userData` of the given secret.
+func (c *controller) prepareUserDataForMachineCreation(ctx context.Context, machine *v1alpha1.Machine, secret *corev1.Secret) error {
+	userDataB, exists := secret.Data["userData"]
+	if !exists {
+		// If userData key is not found
 		return fmt.Errorf("userdata field not found in secret for machine %q", machine.Name)
 	}
-	userDataS = string(userDataB)
+	userDataS := string(userDataB)
+
+	if strings.Contains(userDataS, MachineNamePlaceholder) {
+		userDataS = strings.ReplaceAll(userDataS, MachineNamePlaceholder, machine.Name)
+	} else if strings.Contains(userDataS, urlEncodedMachineNamePlaceholder) {
+		userDataS = strings.ReplaceAll(userDataS, urlEncodedMachineNamePlaceholder, url.QueryEscape(machine.Name))
+	} else {
+		klog.Warningf("no machine name placeholder found in user-data, nothing to replace! Without machine name , node won't join if node-agent-authorizer is enabled.")
+	}
 
 	// create bootstrap token if running with target cluster
 	if c.targetCoreClient != nil {
-		klog.V(4).Infof("Creating bootstrap token!")
-		bootstrapTokenSecret, err := c.getBootstrapTokenOrCreateIfNotExist(ctx, machine)
+		bootstrapTokenPlaceholderExists := strings.Contains(userDataS, BootstrapTokenPlaceholder)
+		urlEncodedBootstrapTokenPlaceholderExists := strings.Contains(userDataS, urlEncodedBootstrapTokenPlaceholder)
+		if !bootstrapTokenPlaceholderExists && !urlEncodedBootstrapTokenPlaceholderExists {
+			klog.Warningf("no bootstrap token placeholder found in user-data, nothing to replace! Without bootstrap token , node won't join.")
+			return nil
+		}
+		bootstrapTokenSecret, err := c.createOrRefreshBootstrapToken(ctx, machine)
 		if err != nil {
 			return err
 		}
+		klog.V(4).Infof("Created bootstrap token with name: %s for machine %s", bootstrapTokenSecret.Name, machine.Name)
 		token := bootstraptokenutil.TokenFromIDAndSecret(
 			string(bootstrapTokenSecret.Data[bootstraptokenapi.BootstrapTokenIDKey]),
 			string(bootstrapTokenSecret.Data[bootstraptokenapi.BootstrapTokenSecretKey]),
 		)
-
-		if strings.Contains(userDataS, BootstrapTokenPlaceholder) {
-			klog.V(4).Infof("replacing placeholder %s with %s in user-data!", BootstrapTokenPlaceholder, token)
+		if bootstrapTokenPlaceholderExists {
 			userDataS = strings.ReplaceAll(userDataS, BootstrapTokenPlaceholder, token)
-		} else if strings.Contains(userDataS, urlEncodedBootstrapTokenPlaceholder) {
-			klog.V(4).Infof("replacing url encoded placeholder %s with %s in user-data!", urlEncodedBootstrapTokenPlaceholder, url.QueryEscape(token))
+		} else if urlEncodedBootstrapTokenPlaceholderExists {
 			userDataS = strings.ReplaceAll(userDataS, urlEncodedBootstrapTokenPlaceholder, url.QueryEscape(token))
-		} else {
-			klog.Warningf("no bootstrap token placeholder found in user-data, nothing to replace! Without bootstrap token , node won't join.")
 		}
 	}
 
@@ -79,79 +85,59 @@ func (c *controller) addBootstrapTokenToUserData(ctx context.Context, machine *v
 	return nil
 }
 
-func (c *controller) addMachineNameToUserData(machine *v1alpha1.Machine, secret *corev1.Secret) error {
-	var (
-		userDataB []byte
-		userDataS string
-		exists    bool
-	)
-
-	if userDataB, exists = secret.Data["userData"]; !exists {
-		// If userData key is not founds
-		return fmt.Errorf("userdata field not found in secret for machine %q", machine.Name)
-	}
-	userDataS = string(userDataB)
-
-	if strings.Contains(userDataS, MachineNamePlaceholder) {
-		klog.V(4).Infof("replacing placeholder %s with %s in user-data!", MachineNamePlaceholder, machine.Name)
-		userDataS = strings.ReplaceAll(userDataS, MachineNamePlaceholder, machine.Name)
-	} else if strings.Contains(userDataS, urlEncodedMachineNamePlaceholder) {
-		klog.V(4).Infof("replacing url encoded placeholder %s with %s in user-data!", urlEncodedMachineNamePlaceholder, url.QueryEscape(machine.Name))
-		userDataS = strings.ReplaceAll(userDataS, urlEncodedMachineNamePlaceholder, url.QueryEscape(machine.Name))
-	} else {
-		klog.Info("no machine name placeholder found in user-data, nothing to replace! Without machine name , node won't join if node-agent-authorizer is enabled.")
-	}
-
-	secret.Data["userData"] = []byte(userDataS)
-
-	return nil
-}
-
-func (c *controller) getBootstrapTokenOrCreateIfNotExist(ctx context.Context, machine *v1alpha1.Machine) (secret *corev1.Secret, err error) {
+// createOrRefreshBootstrapToken creates the token secret if it does not exist yet, otherwise updates it with a fresh token.
+func (c *controller) createOrRefreshBootstrapToken(ctx context.Context, machine *v1alpha1.Machine) (*corev1.Secret, error) {
 	tokenID, secretName := getTokenIDAndSecretName(machine.Name)
 
-	secret, err = c.targetCoreClient.CoreV1().Secrets(metav1.NamespaceSystem).Get(ctx, secretName, metav1.GetOptions{})
+	bootstrapTokenSecretKey, err := generateRandomStringFromCharset(16, "0123456789abcdefghijklmnopqrstuvwxyz")
 	if err != nil {
-		if apierrors.IsNotFound(err) {
-			bootstrapTokenSecretKey, err := generateRandomStringFromCharset(16, "0123456789abcdefghijklmnopqrstuvwxyz")
-			if err != nil {
-				return nil, err
-			}
-			data := map[string][]byte{
-				bootstraptokenapi.BootstrapTokenDescriptionKey:      fmt.Appendf(nil, "A bootstrap token for machine %q generated by MachineControllerManager.", machine.Name),
-				bootstraptokenapi.BootstrapTokenIDKey:               []byte(tokenID),
-				bootstraptokenapi.BootstrapTokenSecretKey:           []byte(bootstrapTokenSecretKey),
-				bootstraptokenapi.BootstrapTokenExpirationKey:       []byte(metav1.Now().Add(c.getEffectiveCreationTimeout(machine).Duration).Format(time.RFC3339)),
-				bootstraptokenapi.BootstrapTokenUsageAuthentication: []byte("true"),
-				bootstraptokenapi.BootstrapTokenUsageSigningKey:     []byte("true"),
-				bootstraptokenapi.BootstrapTokenExtraGroupsKey:      []byte(c.bootstrapTokenAuthExtraGroups),
-			}
-
-			secret = &corev1.Secret{
-				ObjectMeta: metav1.ObjectMeta{
-					Name:      secretName,
-					Namespace: metav1.NamespaceSystem,
-				},
-				Type: bootstraptokenapi.SecretTypeBootstrapToken,
-				Data: data,
-			}
-
-			return c.targetCoreClient.CoreV1().Secrets(metav1.NamespaceSystem).Create(ctx, secret, metav1.CreateOptions{})
-		}
 		return nil, err
 	}
+	secret := &corev1.Secret{
+		ObjectMeta: metav1.ObjectMeta{
+			Name:      secretName,
+			Namespace: metav1.NamespaceSystem,
+		},
+		Type: bootstraptokenapi.SecretTypeBootstrapToken,
+		Data: map[string][]byte{
+			bootstraptokenapi.BootstrapTokenDescriptionKey:      fmt.Appendf(nil, "A bootstrap token for machine %q generated by MachineControllerManager.", machine.Name),
+			bootstraptokenapi.BootstrapTokenIDKey:               []byte(tokenID),
+			bootstraptokenapi.BootstrapTokenSecretKey:           []byte(bootstrapTokenSecretKey),
+			bootstraptokenapi.BootstrapTokenExpirationKey:       []byte(metav1.Now().Add(c.getEffectiveCreationTimeout(machine).Duration).Format(time.RFC3339)),
+			bootstraptokenapi.BootstrapTokenUsageAuthentication: []byte("true"),
+			bootstraptokenapi.BootstrapTokenUsageSigningKey:     []byte("true"),
+			bootstraptokenapi.BootstrapTokenExtraGroupsKey:      []byte(c.bootstrapTokenAuthExtraGroups),
+		},
+	}
 
-	return secret, nil
+	// fetch the token and update, if it exists. Else, create a new one.
+	existing, getErr := c.targetCoreClient.CoreV1().Secrets(metav1.NamespaceSystem).Get(ctx, secret.Name, metav1.GetOptions{})
+	if apierrors.IsNotFound(getErr) {
+		created, err := c.targetCoreClient.CoreV1().Secrets(metav1.NamespaceSystem).Create(ctx, secret, metav1.CreateOptions{})
+		return created, err
+	}
+	if getErr != nil {
+		return nil, getErr
+	}
+	secret.ResourceVersion = existing.ResourceVersion
+	return c.targetCoreClient.CoreV1().Secrets(metav1.NamespaceSystem).Update(ctx, secret, metav1.UpdateOptions{})
 }
 
 func (c *controller) deleteBootstrapToken(ctx context.Context, machineName string) error {
+	if c.targetCoreClient == nil {
+		return nil
+	}
 	_, secretName := getTokenIDAndSecretName(machineName)
 	err := c.targetCoreClient.CoreV1().Secrets(metav1.NamespaceSystem).Delete(ctx, secretName, metav1.DeleteOptions{})
-	if err != nil && apierrors.IsNotFound(err) {
+	if apierrors.IsNotFound(err) {
 		// Object no longer exists and has been deleted
 		return nil
 	}
-	return err
+	if err != nil {
+		return err
+	}
+	klog.V(4).Infof("Deleted bootstrap token with name: %s for machine %s", secretName, machineName)
+	return nil
 }
 
 // generateRandomStringFromCharset generates a cryptographically secure random string of the specified length <n>.
@@ -170,7 +156,8 @@ func generateRandomStringFromCharset(n int, allowedCharacters string) (string, e
 }
 
 func getTokenIDAndSecretName(machineName string) (string, string) {
-	tokenID := hex.EncodeToString([]byte(machineName)[len(machineName)-5:])[:6]
+	h := sha256.Sum256([]byte(machineName))
+	tokenID := hex.EncodeToString(h[:])[:6]
 	secretName := bootstraptokenutil.BootstrapTokenSecretName(tokenID)
 	return tokenID, secretName
 }
