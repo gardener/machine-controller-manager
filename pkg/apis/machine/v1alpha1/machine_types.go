@@ -295,7 +295,6 @@ var AllowedNodeConditionTypes = sets.New(
 	corev1.NodeNetworkUnavailable,
 	NodeInPlaceUpdate,
 	NodePreserved,
-	ConditionInstanceDeletionSuspended,
 	NodeReadonlyFilesystem,
 	NodeKernelDeadlock,
 )
