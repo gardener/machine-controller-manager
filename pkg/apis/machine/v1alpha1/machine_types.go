@@ -300,6 +300,12 @@ var AllowedNodeConditionTypes = sets.New(
 	NodeKernelDeadlock,
 )
 
+// MachineOnlyConditionTypes is the set of condition types that are set by MCM directly on
+// Machine.Status and are not reported by the backing Node.
+var MachineOnlyConditionTypes = sets.New(
+	ConditionInstanceDeletionSuspended,
+)
+
 // CurrentStatus contains information about the current status of Machine.
 type CurrentStatus struct {
 	Phase MachinePhase `json:"phase,omitempty"`

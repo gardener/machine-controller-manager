@@ -5119,6 +5119,19 @@ var _ = Describe("machine_util", func() {
 				},
 				expect: expect{types: []corev1.NodeConditionType{corev1.NodeReady}},
 			}),
+			Entry("drops a node-sourced condition removed from the node instead of retaining it as stale", &data{
+				setup: setup{
+					nodeConditions: "",
+					machineConditions: []corev1.NodeCondition{
+						cond(machinev1.NodeKernelDeadlock, corev1.ConditionTrue),
+						cond(corev1.NodeReady, corev1.ConditionTrue),
+					},
+					inputConditions: []corev1.NodeCondition{
+						cond(corev1.NodeReady, corev1.ConditionTrue),
+					},
+				},
+				expect: expect{types: []corev1.NodeConditionType{corev1.NodeReady}},
+			}),
 			Entry("drops a node condition that is not in the allowlist", &data{
 				setup: setup{
 					nodeConditions: "",

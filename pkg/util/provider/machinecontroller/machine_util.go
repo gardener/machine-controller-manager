@@ -2175,26 +2175,22 @@ func (c *controller) getEffectiveNodeConditions(machine *v1alpha1.Machine) *stri
 	return effectiveNodeConditions
 }
 
-// filterNodeConditions returns only conditions whose type is in v1alpha1.AllowedNodeConditionTypes
-// or in Spec.MachineConfiguration.NodeConditions for the machine.
+// filterNodeConditions returns allowed node conditions (v1alpha1.AllowedNodeConditionTypes or
+// Spec.MachineConfiguration.NodeConditions) and any machine-only conditions already on the machine.
 func (c *controller) filterNodeConditions(machine *v1alpha1.Machine, conditions []v1.NodeCondition) []v1.NodeCondition {
 	allowed := sets.New(v1alpha1.AllowedNodeConditionTypes.UnsortedList()...)
+	// Add any node conditions specified in the machine's configuration to the allowed set.
 	for _, t := range strings.Split(*c.getEffectiveNodeConditions(machine), ",") {
 		if t != "" {
 			allowed.Insert(v1.NodeConditionType(t))
 		}
 	}
 
-	nodeConditionTypes := sets.New[v1.NodeConditionType]()
-	for _, cond := range conditions {
-		nodeConditionTypes.Insert(cond.Type)
-	}
-
 	filtered := make([]v1.NodeCondition, 0, len(conditions))
 
-	// Preserve machine only conditions: those present on the machine but not reported by the node.
+	// Preserve machine-only conditions: those present on the machine but not reported by the node.
 	for _, cond := range machine.Status.Conditions {
-		if !nodeConditionTypes.Has(cond.Type) {
+		if v1alpha1.MachineOnlyConditionTypes.Has(cond.Type) {
 			filtered = append(filtered, cond)
 		}
 	}
