@@ -842,50 +842,51 @@ func (c *controller) isCreationProcessing(machine *v1alpha1.Machine) bool {
 func (c *controller) manageMachinePreservation(ctx context.Context, machine *v1alpha1.Machine) (clone *v1alpha1.Machine, err error) {
 	var node *corev1.Node
 	if c.nodeLister != nil {
-		var n *corev1.Node
-		n, err = c.nodeLister.Get(machine.Labels[v1alpha1.NodeLabelKey])
-		if err == nil {
+		if n, lookupErr := c.nodeLister.Get(machine.Labels[v1alpha1.NodeLabelKey]); lookupErr == nil {
 			node = n.DeepCopy()
 		} else {
 			klog.V(3).Infof("node %q not found. Will check the machine %q for annotation:%q", machine.Labels[v1alpha1.NodeLabelKey], machine.Name, machineutils.PreserveMachineAnnotationKey)
 		}
 	}
+
 	preserveAnnotationValue, shouldHandlePreservation := machineutils.DeterminePreservationAction(machine, node)
+	failed := machineutils.IsFailed(machine)
+	expired := machineutils.IsPreserveExpiryTimeSetAndExpired(machine)
+
 	if !shouldHandlePreservation {
 		// a non-Failed machine with no/invalid annotation whose preservation expired must still be stopped
-		if machineutils.IsPreserveExpiryTimeSetAndExpired(machine) && !machineutils.IsFailed(machine) {
+		if expired && !failed {
 			clone, _, err = c.stopPreservationIfActive(ctx, machine.DeepCopy(), node, true)
 			return
 		}
 		clone = machine
-		err = nil
 		return
 	}
 
 	clone = machine.DeepCopy()
+	// A Failed+expired machine is deliberately left untouched: the machineSet controller is the sole
+	// actor responsible for terminating it. This does not apply to preserve=false, which always stops.
 	switch preserveAnnotationValue {
 	case machineutils.PreserveMachineAnnotationValueFalse:
 		clone, node, err = c.stopPreservationIfActive(ctx, clone, node, false)
 	case machineutils.PreserveMachineAnnotationValueWhenFailed:
-		if !machineutils.IsFailed(clone) {
+		if !failed {
 			clone, node, err = c.stopPreservationIfActive(ctx, clone, node, false)
-		} else if !machineutils.IsPreserveExpiryTimeSetAndExpired(clone) {
+		} else if !expired {
 			clone, node, err = c.preserveMachine(ctx, clone, node, preserveAnnotationValue)
 		}
 	case machineutils.PreserveMachineAnnotationValueNow:
-		if machineutils.IsPreserveExpiryTimeSetAndExpired(clone) && !machineutils.IsFailed(clone) {
-			clone, node, err = c.stopPreservationIfActive(ctx, clone, node, true)
-		} else if !machineutils.IsPreserveExpiryTimeSetAndExpired(clone) {
+		if !expired {
 			clone, node, err = c.preserveMachine(ctx, clone, node, preserveAnnotationValue)
+		} else if !failed {
+			clone, node, err = c.stopPreservationIfActive(ctx, clone, node, true)
 		}
 	case machineutils.PreserveMachineAnnotationValueAutoPreserved:
-		if !machineutils.IsFailed(clone) {
+		if !failed {
 			clone, node, err = c.stopPreservationIfActive(ctx, clone, node, true)
-		} else if !machineutils.IsPreserveExpiryTimeSetAndExpired(clone) {
+		} else if !expired {
 			clone, node, err = c.preserveMachine(ctx, clone, node, preserveAnnotationValue)
 		}
-	default:
-		klog.Warningf("Unknown preserve annotation value %q on machine %q", preserveAnnotationValue, machine.Name)
 	}
 	if err != nil {
 		return
