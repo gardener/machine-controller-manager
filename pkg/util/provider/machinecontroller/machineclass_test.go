@@ -123,9 +123,8 @@ var _ = Describe("machineclass", func() {
 						machines: []*v1alpha1.Machine{
 							{
 								ObjectMeta: metav1.ObjectMeta{
-									Name:            TestMachineName,
-									Namespace:       TestNamespace,
-									ResourceVersion: "1",
+									Name:      TestMachineName,
+									Namespace: TestNamespace,
 								},
 								TypeMeta: metav1.TypeMeta{},
 								Spec: v1alpha1.MachineSpec{
@@ -220,9 +219,8 @@ var _ = Describe("machineclass", func() {
 						machines: []*v1alpha1.Machine{
 							{
 								ObjectMeta: metav1.ObjectMeta{
-									Name:            TestMachineName,
-									Namespace:       TestNamespace,
-									ResourceVersion: "1",
+									Name:      TestMachineName,
+									Namespace: TestNamespace,
 								},
 								TypeMeta: metav1.TypeMeta{},
 								Spec: v1alpha1.MachineSpec{
@@ -282,9 +280,8 @@ var _ = Describe("machineclass", func() {
 						machines: []*v1alpha1.Machine{
 							{
 								ObjectMeta: metav1.ObjectMeta{
-									Name:            TestMachineName,
-									Namespace:       TestNamespace,
-									ResourceVersion: "1",
+									Name:      TestMachineName,
+									Namespace: TestNamespace,
 								},
 								TypeMeta: metav1.TypeMeta{},
 								Spec: v1alpha1.MachineSpec{
@@ -347,9 +344,8 @@ var _ = Describe("machineclass", func() {
 						machines: []*v1alpha1.Machine{
 							{
 								ObjectMeta: metav1.ObjectMeta{
-									Name:            TestMachineName,
-									Namespace:       TestNamespace,
-									ResourceVersion: "1",
+									Name:      TestMachineName,
+									Namespace: TestNamespace,
 								},
 								TypeMeta: metav1.TypeMeta{},
 								Spec: v1alpha1.MachineSpec{
@@ -411,9 +407,8 @@ var _ = Describe("machineclass", func() {
 						machines: []*v1alpha1.Machine{
 							{
 								ObjectMeta: metav1.ObjectMeta{
-									Name:            TestMachineName,
-									Namespace:       TestNamespace,
-									ResourceVersion: "1",
+									Name:      TestMachineName,
+									Namespace: TestNamespace,
 								},
 								TypeMeta: metav1.TypeMeta{},
 								Spec: v1alpha1.MachineSpec{
