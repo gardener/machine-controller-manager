@@ -79,7 +79,7 @@ jobs:
           SKIP_INTEGRATION_TESTS=true NO_COLOR=true .ci/test |& tee /tmp/logs/unit-test-log.txt
       - name: upload-unit-test-log
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: unit-test-log-${{ github.run_id }}-${{ github.run_attempt }}
           path: /tmp/logs/unit-test-log.txt
@@ -91,7 +91,7 @@ jobs:
       contents: read
     steps:
       - uses: gardener/cc-utils/.github/actions/trusted-checkout@v1
-      - uses: actions/setup-go@v5
+      - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5
         with:
           go-version: '1.26'
       - name: run-integration-tests
@@ -112,7 +112,7 @@ jobs:
           retention-days: 14
       - name: upload-integration-test-log
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: integration-test-log-${{ github.run_id }}-${{ github.run_attempt }}
           path: /tmp/logs/integration-test-log.txt
@@ -127,12 +127,12 @@ jobs:
       contents: read
     steps:
       - name: download-unit-test-log
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         with:
           name: unit-test-log-${{ github.run_id }}-${{ github.run_attempt }}
           path: /tmp/blobs.d/logs
       - name: download-integration-test-log
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         with:
           name: integration-test-log-${{ github.run_id }}-${{ github.run_attempt }}
           path: /tmp/blobs.d/logs
