@@ -1297,11 +1297,11 @@ func isPdbViolatedByUnhealthyWorkload(pdb *policyv1.PodDisruptionBudget) bool {
 	cannotDisrupt := pdb.Status.DisruptionsAllowed == 0
 	noDisruptedPods := len(pdb.Status.DisruptedPods) == 0
 
-	if !(hasPods && // Only check PDBs that currently have Pods
-		isProperlyConfigured && // Only check PDBs that mathematically allow disruptions
-		hasUnhealthyPods && // Only check PDBs where workflow is degraded
-		cannotDisrupt && // Only check PDBs where eviction is currently blocked by the budget
-		noDisruptedPods) { // Only check PDBs that have **no** `DisruptedPods`
+	if !hasPods || // Only check PDBs that currently have Pods
+		!isProperlyConfigured || // Only check PDBs that mathematically allow disruptions
+		!hasUnhealthyPods || // Only check PDBs where workflow is degraded
+		!cannotDisrupt || // Only check PDBs where eviction is currently blocked by the budget
+		!noDisruptedPods { // Only check PDBs that have **no** `DisruptedPods`
 		return false
 	}
 
