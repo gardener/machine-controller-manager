@@ -20,9 +20,13 @@ jobs:
       id-token: write
 
   oci-images:
+    if: github.ref_name == 'master' || startsWith(github.ref_name, 'rel-v')
     name: Build OCI-Images
     needs:
       - prepare
+      - unit-tests
+      - integration-tests
+      - sast-lint
     permissions:
       contents: read
       packages: write
