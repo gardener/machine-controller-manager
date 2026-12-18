@@ -87,7 +87,7 @@ func (c *controller) updateNode(oldObj, newObj any) {
 
 	isMachineCrashLooping := machine.Status.CurrentStatus.Phase == v1alpha1.MachineCrashLoopBackOff
 	isMachineTerminating := machine.Status.CurrentStatus.Phase == v1alpha1.MachineTerminating
-	_, _, conditionsChanged := nodeops.NodeConditionsHaveChanged(machine.Status.Conditions, node.Status.Conditions)
+	_, _, conditionsChanged := nodeops.NodeConditionsHaveChanged(machine.Status.Conditions, c.filterNodeConditions(machine, node.Status.Conditions))
 
 	switch {
 	// to reconcile on addition/removal of essential taints in machine lifecycle, example - critical component taint

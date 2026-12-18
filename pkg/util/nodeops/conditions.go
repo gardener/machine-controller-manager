@@ -12,8 +12,10 @@ import (
 	v1alpha1 "github.com/gardener/machine-controller-manager/pkg/apis/machine/v1alpha1"
 	v1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/util/sets"
 	clientset "k8s.io/client-go/kubernetes"
 	clientretry "k8s.io/client-go/util/retry"
+	"k8s.io/klog/v2"
 )
 
 // CloneAndAddCondition adds condition to the conditions slice if it has changed.
@@ -111,7 +113,7 @@ func UpdateNodeConditions(ctx context.Context, c clientset.Interface, nodeName s
 
 // IsMachineOnlyCondition returns true for condition types that are set by MCM, are machine-specific and not sourced from the node.
 func IsMachineOnlyCondition(condType v1.NodeConditionType) bool {
-	return condType == v1alpha1.ConditionMachineJoined
+	return v1alpha1.MachineOnlyConditionTypes.Has(condType)
 }
 
 // NodeConditionsHaveChanged compares two node status.conditions to see if any of the statuses have changed.
@@ -160,15 +162,23 @@ func NodeConditionsHaveChanged(oldConditions []v1.NodeCondition, newConditions [
 	return addedOrUpdatedConditions, removedConditions, len(addedOrUpdatedConditions) != 0 || len(removedConditions) != 0
 }
 
-// ReplacePreservingMachineOnlyConditions replaces existing with newConditions, re-inserting any
-// machine-only conditions (see [IsMachineOnlyCondition]) from existing so they are not lost when newConditions
-// originates from an external source (e.g. a node) that is unaware of MCM-internal condition types.
-func ReplacePreservingMachineOnlyConditions(existing, newConditions []v1.NodeCondition) []v1.NodeCondition {
-	result := newConditions
-	for _, c := range existing {
-		if IsMachineOnlyCondition(c.Type) {
-			result, _ = CloneAndAddCondition(result, c)
+// FilterAllowedConditions preserves machine-only conditions (see [IsMachineOnlyCondition]) from existing
+// and keeps node conditions only if allowed
+func FilterAllowedConditions(existing, nodeConditions []v1.NodeCondition, allowed sets.Set[v1.NodeConditionType]) []v1.NodeCondition {
+	filtered := make([]v1.NodeCondition, 0, len(nodeConditions))
+
+	for _, cond := range existing {
+		if IsMachineOnlyCondition(cond.Type) {
+			filtered = append(filtered, cond)
 		}
 	}
-	return result
+
+	for _, cond := range nodeConditions {
+		if allowed.Has(cond.Type) {
+			filtered = append(filtered, cond)
+		} else {
+			klog.V(4).Infof("Filtering out node condition of type %q as it is not allowed", cond.Type)
+		}
+	}
+	return filtered
 }
