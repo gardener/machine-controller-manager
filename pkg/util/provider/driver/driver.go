@@ -24,6 +24,14 @@ type Driver interface {
 	//  - codes.Uninitialized initialization of VM instance failed due to errors
 	//  - codes.NotFound if VM instance was not found.
 	InitializeMachine(context.Context, *InitializeMachineRequest) (*InitializeMachineResponse, error)
+	// UpdateMachine call is responsible for updating the VM on the provider to reflect a new MachineClass.
+	// This is typically called after MCM transfers Machine ownership to a new MachineSet, so the provider can
+	// update the underlying infrastructure resources to match the new MachineClass
+	// (e.g. updating a VM's boot image after a successful in-place node OS update).
+	//
+	// In case of an error, this operation should return an error with one of the following status codes
+	//  - codes.Unimplemented if the provider does not support VM updates.
+	UpdateMachine(context.Context, *UpdateMachineRequest) error
 	// DeleteMachine call is responsible for VM deletion/termination on the provider
 	DeleteMachine(context.Context, *DeleteMachineRequest) (*DeleteMachineResponse, error)
 	// GetMachineStatus call get's the status of the VM backing the machine object on the provider
@@ -87,6 +95,18 @@ type InitializeMachineResponse struct {
 
 	// Addresses to reach the VM. Once known/reported by the machine provider, they eventually get persisted in this field.
 	Addresses []corev1.NodeAddress
+}
+
+// UpdateMachineRequest is the update request for VM update.
+type UpdateMachineRequest struct {
+	// Machine object whose underlying VM is to be updated
+	Machine *v1alpha1.Machine
+
+	// MachineClass backing the machine object
+	MachineClass *v1alpha1.MachineClass
+
+	// Secret backing the machineClass object
+	Secret *corev1.Secret
 }
 
 // DeleteMachineRequest is the delete request for VM deletion
