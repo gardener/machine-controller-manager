@@ -143,6 +143,9 @@ func NodeConditionsHaveChanged(oldConditions []v1.NodeCondition, newConditions [
 
 	// checking for any added/updated new condition
 	for _, c := range newConditions {
+		if IsMachineOnlyCondition(c.Type) {
+			continue
+		}
 		oldC, exists := oldConditionsByType[c.Type]
 		if !exists || (oldC.Status != c.Status) || (c.Type == v1alpha1.NodeInPlaceUpdate && oldC.Reason != c.Reason) {
 			addedOrUpdatedConditions = append(addedOrUpdatedConditions, c)
