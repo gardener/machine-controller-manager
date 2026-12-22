@@ -83,7 +83,7 @@ jobs:
           SKIP_INTEGRATION_TESTS=true NO_COLOR=true .ci/test |& tee /tmp/logs/unit-test-log.txt
       - name: upload-unit-test-log
         if: always()
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: unit-test-log-${{ github.run_id }}-${{ github.run_attempt }}
           path: /tmp/logs/unit-test-log.txt
@@ -116,7 +116,7 @@ jobs:
           retention-days: 14
       - name: upload-integration-test-log
         if: always()
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: integration-test-log-${{ github.run_id }}-${{ github.run_attempt }}
           path: /tmp/logs/integration-test-log.txt
