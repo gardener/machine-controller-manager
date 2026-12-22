@@ -21,8 +21,6 @@ func TestNodeOps(t *testing.T) {
 }
 
 var _ = Describe("NodeConditionsHaveChanged", func() {
-	// steady set as seen on a blocked/Unknown machine: a machine-only condition
-	// (MachineJoined) plus the usual node-sourced conditions.
 	steadyConditions := func() []v1.NodeCondition {
 		return []v1.NodeCondition{
 			{Type: v1alpha1.ConditionMachineJoined, Status: v1.ConditionTrue, Reason: "OK"},

@@ -1222,7 +1222,6 @@ Helper Functions
 // isHealthy determines whether the machine is healthy based on the conditions of its backing node.
 func (c *controller) isHealthy(machine *v1alpha1.Machine, node *v1.Node) bool {
 	if node == nil || len(node.Status.Conditions) == 0 {
-		// Kubernetes node object for this machine hasn't been received
 		return false
 	}
 	unhealthyConditions := c.effectiveNodeConditionSet(machine)
