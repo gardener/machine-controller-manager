@@ -1022,6 +1022,7 @@ var _ = Describe("deployment_inplace", func() {
 			oldMachineConditions []corev1.NodeCondition
 			oldMachinePhase      machinev1.MachinePhase
 			nodeLabels           map[string]string
+			nodeConditions       []corev1.NodeCondition
 			nodeUnschedulable    bool
 			skipNodeLabel        bool
 		}
@@ -1085,6 +1086,7 @@ var _ = Describe("deployment_inplace", func() {
 
 				node := newNodes(1, data.setup.nodeLabels, &corev1.NodeSpec{Unschedulable: data.setup.nodeUnschedulable}, nil)[0]
 				node.Name = "node-0"
+				node.Status.Conditions = data.setup.nodeConditions
 
 				targetCoreObjects := []runtime.Object{node}
 
@@ -1124,7 +1126,7 @@ var _ = Describe("deployment_inplace", func() {
 			Entry("transfers machine: owner ref updated to new machineset, old selector labels replaced with new, extra labels preserved, mcc updated", &data{
 				setup: setup{
 					oldMachineLabels: map[string]string{"machineset": "old", "extra": "label"},
-					oldMachineConditions: []corev1.NodeCondition{
+					nodeConditions: []corev1.NodeCondition{
 						{Type: machinev1.NodeInPlaceUpdate, Reason: machinev1.UpdateSuccessful},
 					},
 					nodeLabels:        map[string]string{machinev1.LabelKeyNodeUpdateResult: machinev1.LabelValueNodeUpdateSuccessful},
@@ -1145,7 +1147,7 @@ var _ = Describe("deployment_inplace", func() {
 			Entry("skips machine without node label", &data{
 				setup: setup{
 					oldMachineLabels: map[string]string{"machineset": "old"},
-					oldMachineConditions: []corev1.NodeCondition{
+					nodeConditions: []corev1.NodeCondition{
 						{Type: machinev1.NodeInPlaceUpdate, Reason: machinev1.UpdateSuccessful},
 					},
 					nodeLabels:        map[string]string{machinev1.LabelKeyNodeUpdateResult: machinev1.LabelValueNodeUpdateSuccessful},

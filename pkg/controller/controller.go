@@ -139,7 +139,6 @@ func NewController(
 
 	// MachineDeployment Controller Informers
 	_, _ = machineInformer.Informer().AddEventHandler(cache.ResourceEventHandlerFuncs{
-		UpdateFunc: controller.updateMachineToMachineDeployment,
 		DeleteFunc: controller.deleteMachineToMachineDeployment,
 	})
 
@@ -148,6 +147,12 @@ func NewController(
 		UpdateFunc: controller.updateMachineSetToDeployment,
 		DeleteFunc: controller.deleteMachineSetToDeployment,
 	})
+
+	if targetCoreInformerFactory != nil {
+		_, _ = targetCoreInformerFactory.Core().V1().Nodes().Informer().AddEventHandler(cache.ResourceEventHandlerFuncs{
+			UpdateFunc: controller.updateNodeToMachineDeployment,
+		})
+	}
 
 	_, _ = machineDeploymentInformer.Informer().AddEventHandler(cache.ResourceEventHandlerFuncs{
 		AddFunc:    controller.addMachineDeployment,
