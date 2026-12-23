@@ -280,10 +280,6 @@ func DeterminePreservationAction(
 				PreserveMachineAnnotationKey,
 				node.Annotations[PreserveMachineAnnotationKey],
 			)
-			// Preservation has expired so stop preservation
-			if machine.Status.CurrentStatus.PreserveExpiryTime != nil && machine.Status.CurrentStatus.PreserveExpiryTime.Before(&metav1.Time{Time: time.Now()}) {
-				return "", true
-			}
 			// treat it as no-op
 			return "", false
 		}
@@ -308,10 +304,6 @@ func DeterminePreservationAction(
 			LastAppliedNodePreserveValueAnnotationKey,
 			machine.Annotations[LastAppliedNodePreserveValueAnnotationKey],
 		)
-		// Preservation has expired so stop preservation
-		if machine.Status.CurrentStatus.PreserveExpiryTime != nil && machine.Status.CurrentStatus.PreserveExpiryTime.Before(&metav1.Time{Time: time.Now()}) {
-			return "", true
-		}
 		// treat it as no-op
 		return "", false
 	}
@@ -328,10 +320,6 @@ func DeterminePreservationAction(
 			PreserveMachineAnnotationKey,
 			machine.Annotations[PreserveMachineAnnotationKey],
 		)
-		// Preservation has expired so stop preservation
-		if machine.Status.CurrentStatus.PreserveExpiryTime != nil && machine.Status.CurrentStatus.PreserveExpiryTime.Before(&metav1.Time{Time: time.Now()}) {
-			return "", true
-		}
 		// treat it as no-op
 		return "", false
 	}
