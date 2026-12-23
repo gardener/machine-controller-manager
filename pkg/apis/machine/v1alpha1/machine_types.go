@@ -11,7 +11,6 @@ package v1alpha1
 import (
 	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
-	"k8s.io/apimachinery/pkg/util/sets"
 )
 
 // WARNING!
@@ -288,13 +287,6 @@ const (
 
 	// NodeReadonlyFilesystem is a node condition type set by the kubelet when a kernel-detected read-only filesystem is observed
 	NodeReadonlyFilesystem corev1.NodeConditionType = "ReadonlyFilesystem"
-)
-
-// MachineOnlyConditionTypes is the set of condition types that are set by MCM directly on
-// Machine.Status and are not reported by the backing Node.
-var MachineOnlyConditionTypes = sets.New(
-	ConditionMachineJoined,
-	ConditionInstanceDeletionSuspended,
 )
 
 // CurrentStatus contains information about the current status of Machine.

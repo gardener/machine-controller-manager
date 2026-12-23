@@ -23,7 +23,6 @@ func TestNodeOps(t *testing.T) {
 var _ = Describe("NodeConditionsHaveChanged", func() {
 	steadyConditions := func() []v1.NodeCondition {
 		return []v1.NodeCondition{
-			{Type: v1alpha1.ConditionMachineJoined, Status: v1.ConditionTrue, Reason: "OK"},
 			{Type: v1.NodeReady, Status: v1.ConditionUnknown, Reason: "NodeStatusUnknown"},
 			{Type: v1.NodeMemoryPressure, Status: v1.ConditionUnknown, Reason: "NodeStatusUnknown"},
 			{Type: v1.NodeDiskPressure, Status: v1.ConditionUnknown, Reason: "NodeStatusUnknown"},
@@ -32,57 +31,45 @@ var _ = Describe("NodeConditionsHaveChanged", func() {
 		}
 	}
 
-	It("does not report a change when identical conditions include a machine-only condition", func() {
+	It("does not report a change when conditions are identical", func() {
 		conds := steadyConditions()
 
-		added, removed, changed := nodeops.NodeConditionsHaveChanged(conds, conds)
-
-		Expect(changed).To(BeFalse(), "identical conditions (incl. machine-only MachineJoined) must not be reported as changed")
-		Expect(added).To(BeEmpty())
-		Expect(removed).To(BeEmpty())
+		Expect(nodeops.NodeConditionsHaveChanged(conds, conds)).To(BeFalse())
 	})
 
-	It("ignores machine-only conditions even when only those differ", func() {
+	It("detects a status change on a condition", func() {
 		old := steadyConditions()
 		updated := steadyConditions()
-		updated[0].Status = v1.ConditionFalse
+		updated[0].Status = v1.ConditionTrue
 
-		_, _, changed := nodeops.NodeConditionsHaveChanged(old, updated)
-
-		Expect(changed).To(BeFalse(), "a difference confined to machine-only conditions must not count as a change")
+		Expect(nodeops.NodeConditionsHaveChanged(old, updated)).To(BeTrue())
 	})
 
-	It("detects a status change on a node-sourced condition", func() {
+	It("ignores a Reason change on a non-InPlaceUpdate condition", func() {
 		old := steadyConditions()
 		updated := steadyConditions()
-		updated[1].Status = v1.ConditionTrue
+		updated[0].Reason = "SomethingElse"
 
-		added, _, changed := nodeops.NodeConditionsHaveChanged(old, updated)
-
-		Expect(changed).To(BeTrue())
-		Expect(added).To(HaveLen(1))
-		Expect(added[0].Type).To(Equal(v1.NodeReady))
+		Expect(nodeops.NodeConditionsHaveChanged(old, updated)).To(BeFalse())
 	})
 
-	It("detects an added and a removed node-sourced condition", func() {
+	It("detects a Reason change on the InPlaceUpdate condition", func() {
+		old := []v1.NodeCondition{{Type: v1alpha1.NodeInPlaceUpdate, Status: v1.ConditionTrue, Reason: "UpdateFailed"}}
+		updated := []v1.NodeCondition{{Type: v1alpha1.NodeInPlaceUpdate, Status: v1.ConditionTrue, Reason: v1alpha1.UpdateSuccessful}}
+
+		Expect(nodeops.NodeConditionsHaveChanged(old, updated)).To(BeTrue())
+	})
+
+	It("detects an added and a removed condition", func() {
 		old := []v1.NodeCondition{
-			{Type: v1alpha1.ConditionMachineJoined, Status: v1.ConditionTrue},
 			{Type: v1.NodeReady, Status: v1.ConditionTrue},
 			{Type: v1.NodeDiskPressure, Status: v1.ConditionFalse},
 		}
 		updated := []v1.NodeCondition{
-			{Type: v1alpha1.ConditionMachineJoined, Status: v1.ConditionTrue},
 			{Type: v1.NodeReady, Status: v1.ConditionTrue},
-			{Type: v1.NodeMemoryPressure, Status: v1.ConditionFalse}, // added
-			// DiskPressure removed
+			{Type: v1.NodeMemoryPressure, Status: v1.ConditionFalse}, // DiskPressure removed, MemoryPressure added
 		}
 
-		added, removed, changed := nodeops.NodeConditionsHaveChanged(old, updated)
-
-		Expect(changed).To(BeTrue())
-		Expect(added).To(HaveLen(1))
-		Expect(added[0].Type).To(Equal(v1.NodeMemoryPressure))
-		Expect(removed).To(HaveLen(1))
-		Expect(removed[0].Type).To(Equal(v1.NodeDiskPressure))
+		Expect(nodeops.NodeConditionsHaveChanged(old, updated)).To(BeTrue())
 	})
 })

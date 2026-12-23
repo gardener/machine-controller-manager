@@ -109,56 +109,24 @@ func UpdateNodeConditions(ctx context.Context, c clientset.Interface, nodeName s
 	return updatedNode, nil
 }
 
-// IsMachineOnlyCondition returns true for condition types that are set by MCM, are machine-specific and not sourced from the node.
-func IsMachineOnlyCondition(condType v1.NodeConditionType) bool {
-	return v1alpha1.MachineOnlyConditionTypes.Has(condType)
-}
+// NodeConditionsHaveChanged reports whether any node condition was added, removed, or had its
+// status changed between oldConditions and newConditions. For [v1alpha1.NodeInPlaceUpdate] a
+// Reason change is also treated as a change.
+func NodeConditionsHaveChanged(oldConditions []v1.NodeCondition, newConditions []v1.NodeCondition) bool {
+	if len(oldConditions) != len(newConditions) {
+		return true
+	}
 
-// NodeConditionsHaveChanged compares two node status.conditions to see if any of the statuses have changed.
-// Ignores machine-only conditions (see [IsMachineOnlyCondition]).
-// A Status change is considered a change for all condition types; for [v1alpha1.NodeInPlaceUpdate]
-// a Reason change is also considered a change.
-func NodeConditionsHaveChanged(oldConditions []v1.NodeCondition, newConditions []v1.NodeCondition) ([]v1.NodeCondition, []v1.NodeCondition, bool) {
-	var (
-		oldConditionsByType      = make(map[v1.NodeConditionType]v1.NodeCondition, len(oldConditions))
-		newConditionsByType      = make(map[v1.NodeConditionType]v1.NodeCondition, len(newConditions))
-		addedOrUpdatedConditions = make([]v1.NodeCondition, 0, len(newConditions))
-		removedConditions        = make([]v1.NodeCondition, 0, len(oldConditions))
-	)
-
+	oldConditionsByType := make(map[v1.NodeConditionType]v1.NodeCondition, len(oldConditions))
 	for _, c := range oldConditions {
-		if IsMachineOnlyCondition(c.Type) {
-			continue
-		}
 		oldConditionsByType[c.Type] = c
 	}
-	for _, c := range newConditions {
-		if IsMachineOnlyCondition(c.Type) {
-			continue
-		}
-		newConditionsByType[c.Type] = c
-	}
 
-	// checking for any added/updated new condition
 	for _, c := range newConditions {
-		if IsMachineOnlyCondition(c.Type) {
-			continue
-		}
 		oldC, exists := oldConditionsByType[c.Type]
-		if !exists || (oldC.Status != c.Status) || (c.Type == v1alpha1.NodeInPlaceUpdate && oldC.Reason != c.Reason) {
-			addedOrUpdatedConditions = append(addedOrUpdatedConditions, c)
+		if !exists || oldC.Status != c.Status || (c.Type == v1alpha1.NodeInPlaceUpdate && oldC.Reason != c.Reason) {
+			return true
 		}
 	}
-
-	// checking for any deleted condition
-	for _, c := range oldConditions {
-		if IsMachineOnlyCondition(c.Type) {
-			continue
-		}
-		if _, exists := newConditionsByType[c.Type]; !exists {
-			removedConditions = append(removedConditions, c)
-		}
-	}
-
-	return addedOrUpdatedConditions, removedConditions, len(addedOrUpdatedConditions) != 0 || len(removedConditions) != 0
+	return false
 }
