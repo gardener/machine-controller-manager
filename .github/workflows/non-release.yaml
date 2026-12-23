@@ -1,8 +1,9 @@
 name: Build
 on:
   push:
-    - master
-    - 'rel-v*'
+    branches:
+      - master
+      - 'rel-v*'
   pull_request:
 
 concurrency:
