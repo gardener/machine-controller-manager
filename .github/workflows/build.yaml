@@ -13,7 +13,7 @@ on:
 
 jobs:
   prepare:
-    uses: gardener/cc-utils/.github/workflows/prepare.yaml@00522ef3e8504bc7be46394a239a390f112336f6 # 1.2883.0
+    uses: gardener/cc-utils/.github/workflows/prepare.yaml@d7531218c93c14a778ca42047ef31a43b0ff80da # 1.2900.0
     with:
       mode: ${{ inputs.mode }}
     permissions:
@@ -32,7 +32,7 @@ jobs:
       packages: write
       id-token: write
     secrets: inherit
-    uses: gardener/cc-utils/.github/workflows/oci-ocm.yaml@00522ef3e8504bc7be46394a239a390f112336f6 # 1.2883.0
+    uses: gardener/cc-utils/.github/workflows/oci-ocm.yaml@d7531218c93c14a778ca42047ef31a43b0ff80da # 1.2900.0
     strategy:
       matrix:
         args:
@@ -58,7 +58,7 @@ jobs:
       ocm-labels: ${{ toJSON(matrix.args.ocm-labels) }}
 
   sast-lint:
-    uses: gardener/cc-utils/.github/workflows/sastlint-ocm.yaml@00522ef3e8504bc7be46394a239a390f112336f6 # 1.2883.0
+    uses: gardener/cc-utils/.github/workflows/sastlint-ocm.yaml@d7531218c93c14a778ca42047ef31a43b0ff80da # 1.2900.0
     permissions:
       contents: read
     with:
@@ -71,7 +71,7 @@ jobs:
     permissions:
       contents: read
     steps:
-      - uses: gardener/cc-utils/.github/actions/trusted-checkout@00522ef3e8504bc7be46394a239a390f112336f6 # 1.2883.0
+      - uses: gardener/cc-utils/.github/actions/trusted-checkout@d7531218c93c14a778ca42047ef31a43b0ff80da # 1.2900.0
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7
         with:
           go-version: '1.26'
@@ -94,7 +94,7 @@ jobs:
     permissions:
       contents: read
     steps:
-      - uses: gardener/cc-utils/.github/actions/trusted-checkout@00522ef3e8504bc7be46394a239a390f112336f6 # 1.2883.0
+      - uses: gardener/cc-utils/.github/actions/trusted-checkout@d7531218c93c14a778ca42047ef31a43b0ff80da # 1.2900.0
       - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5
         with:
           go-version: '1.26'
@@ -147,7 +147,7 @@ jobs:
           cat /tmp/blobs.d/logs/unit-test-log.txt /tmp/blobs.d/logs/integration-test-log.txt > /tmp/blobs.d/logs/test-log.txt
           tar czf /tmp/blobs.d/test-log.tar.gz -C /tmp/blobs.d/logs .
       - name: add-test-results-to-component-descriptor
-        uses: gardener/cc-utils/.github/actions/export-ocm-fragments@00522ef3e8504bc7be46394a239a390f112336f6 # 1.2883.0
+        uses: gardener/cc-utils/.github/actions/export-ocm-fragments@d7531218c93c14a778ca42047ef31a43b0ff80da # 1.2900.0
         with:
           blobs-directory: /tmp/blobs.d
           ocm-resources: |
