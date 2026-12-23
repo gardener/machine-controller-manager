@@ -87,7 +87,7 @@ func (c *controller) updateNode(oldObj, newObj any) {
 
 	isMachineCrashLooping := machine.Status.CurrentStatus.Phase == v1alpha1.MachineCrashLoopBackOff
 	isMachineTerminating := machine.Status.CurrentStatus.Phase == v1alpha1.MachineTerminating
-	_, _, conditionsChanged := nodeops.NodeConditionsHaveChanged(machine.Status.Conditions, c.filterNodeConditions(machine, node.Status.Conditions))
+	_, _, conditionsChanged := nodeops.NodeConditionsHaveChanged(oldNode.Status.Conditions, node.Status.Conditions)
 
 	switch {
 	// to reconcile on addition/removal of essential taints in machine lifecycle, example - critical component taint
@@ -97,7 +97,7 @@ func (c *controller) updateNode(oldObj, newObj any) {
 		c.enqueueMachine(machine, fmt.Sprintf("handling node UPDATE event. in-place update label added or updated for node %q", node.Name))
 	// Enqueue machine if node conditions have changed and machine is not in crashloop or terminating state
 	case conditionsChanged && !isMachineCrashLooping && !isMachineTerminating:
-		c.enqueueMachine(machine, fmt.Sprintf("handling node UPDATE event. Conditions of node %q differ from machine status", node.Name))
+		c.enqueueMachine(machine, fmt.Sprintf("handling node UPDATE event. Conditions of node %q have changed", node.Name))
 	// to reconcile on change in annotations related to preservation
 	case node.Annotations[machineutils.PreserveMachineAnnotationKey] != oldNode.Annotations[machineutils.PreserveMachineAnnotationKey]:
 		c.enqueueMachine(machine, fmt.Sprintf("handling node UPDATE event. Preserve annotations added or updated for node %q", node.Name))

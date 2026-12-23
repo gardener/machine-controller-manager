@@ -2518,6 +2518,35 @@ var _ = Describe("machine_util", func() {
 					expectedPhase: machinev1.MachineUnknown,
 				},
 			}),
+			Entry("Running machine is marked Unknown due to a node condition set via the machine's MachineConfiguration.NodeConditions", &data{
+				setup: setup{
+					machines: []*machinev1.Machine{
+						newMachine(
+							&machinev1.MachineTemplateSpec{
+								ObjectMeta: *newObjectMeta(&metav1.ObjectMeta{GenerateName: machineSet1Deploy1}, 0),
+								Spec: machinev1.MachineSpec{
+									MachineConfiguration: &machinev1.MachineConfiguration{
+										NodeConditions: ptr.To("FrequentKubeletRestart"),
+									},
+								},
+							},
+							&machinev1.MachineStatus{CurrentStatus: machinev1.CurrentStatus{Phase: machinev1.MachineRunning, LastUpdateTime: metav1.Now()}},
+							nil, nil, map[string]string{machinev1.NodeLabelKey: "node-0"}, true, metav1.Now()),
+					},
+					nodes: []*corev1.Node{
+						newNode(1, nil, nil, &corev1.NodeSpec{}, &corev1.NodeStatus{Phase: corev1.NodeRunning, Conditions: []corev1.NodeCondition{
+							{Type: corev1.NodeReady, Status: corev1.ConditionTrue},
+							{Type: "FrequentKubeletRestart", Status: corev1.ConditionTrue},
+						}}),
+					},
+					targetMachineName: machineSet1Deploy1 + "-" + "0",
+				},
+				expect: expect{
+					retryPeriod:   machineutils.ShortRetry,
+					err:           errSuccessfulPhaseUpdate,
+					expectedPhase: machinev1.MachineUnknown,
+				},
+			}),
 			Entry("Running machine should be marked Unknown if node object not found", &data{
 				setup: setup{
 					machines: []*machinev1.Machine{
@@ -4926,108 +4955,6 @@ var _ = Describe("machine_util", func() {
 						machineutils.PreserveMachineAnnotationKey,
 					},
 				},
-			}),
-		)
-	})
-
-	Describe("#filterNodeConditions", func() {
-		type setup struct {
-			nodeConditions    string
-			machineConditions []corev1.NodeCondition
-			inputConditions   []corev1.NodeCondition
-		}
-		type expect struct {
-			types []corev1.NodeConditionType
-		}
-		type data struct {
-			setup  setup
-			expect expect
-		}
-
-		cond := func(t corev1.NodeConditionType, status corev1.ConditionStatus) corev1.NodeCondition {
-			return corev1.NodeCondition{Type: t, Status: status}
-		}
-
-		DescribeTable("##table",
-			func(data *data) {
-				c := &controller{nodeConditions: data.setup.nodeConditions}
-				machine := &machinev1.Machine{
-					Status: machinev1.MachineStatus{Conditions: data.setup.machineConditions},
-				}
-
-				filtered := c.filterNodeConditions(machine, data.setup.inputConditions)
-
-				gotTypes := make([]corev1.NodeConditionType, 0, len(filtered))
-				for _, c := range filtered {
-					gotTypes = append(gotTypes, c.Type)
-				}
-				Expect(gotTypes).To(Equal(data.expect.types))
-			},
-			Entry("keeps allowed node conditions and drops disallowed ones", &data{
-				setup: setup{
-					nodeConditions: "ReadonlyFilesystem,KernelDeadlock",
-					inputConditions: []corev1.NodeCondition{
-						cond(corev1.NodeReady, corev1.ConditionTrue),
-						cond("ReadonlyFilesystem", corev1.ConditionFalse),
-						cond("KernelDeadlock", corev1.ConditionFalse),
-						cond("SomeRandomCondition", corev1.ConditionTrue),
-					},
-				},
-				expect: expect{types: []corev1.NodeConditionType{corev1.NodeReady, "ReadonlyFilesystem", "KernelDeadlock"}},
-			}),
-			Entry("preserves a machine-only condition not reported by the node", &data{
-				setup: setup{
-					nodeConditions: "",
-					machineConditions: []corev1.NodeCondition{
-						cond(machinev1.ConditionInstanceDeletionSuspended, corev1.ConditionTrue),
-						cond(corev1.NodeReady, corev1.ConditionTrue),
-					},
-					inputConditions: []corev1.NodeCondition{
-						cond(corev1.NodeReady, corev1.ConditionTrue),
-					},
-				},
-				expect: expect{types: []corev1.NodeConditionType{machinev1.ConditionInstanceDeletionSuspended, corev1.NodeReady}},
-			}),
-			Entry("does not duplicate a condition present on both machine and node", &data{
-				setup: setup{
-					nodeConditions: "",
-					machineConditions: []corev1.NodeCondition{
-						cond(corev1.NodeReady, corev1.ConditionFalse),
-					},
-					inputConditions: []corev1.NodeCondition{
-						cond(corev1.NodeReady, corev1.ConditionTrue),
-					},
-				},
-				expect: expect{types: []corev1.NodeConditionType{corev1.NodeReady}},
-			}),
-			Entry("drops a node-sourced condition removed from the node instead of retaining it as stale", &data{
-				setup: setup{
-					nodeConditions: "",
-					machineConditions: []corev1.NodeCondition{
-						cond(machinev1.NodeKernelDeadlock, corev1.ConditionTrue),
-						cond(corev1.NodeReady, corev1.ConditionTrue),
-					},
-					inputConditions: []corev1.NodeCondition{
-						cond(corev1.NodeReady, corev1.ConditionTrue),
-					},
-				},
-				expect: expect{types: []corev1.NodeConditionType{corev1.NodeReady}},
-			}),
-			Entry("drops a node condition that is not in the allowlist", &data{
-				setup: setup{
-					nodeConditions: "",
-					inputConditions: []corev1.NodeCondition{
-						cond("CustomNotAllowed", corev1.ConditionTrue),
-					},
-				},
-				expect: expect{types: []corev1.NodeConditionType{}},
-			}),
-			Entry("returns empty slice when no conditions and nothing to preserve", &data{
-				setup: setup{
-					nodeConditions:  "",
-					inputConditions: []corev1.NodeCondition{},
-				},
-				expect: expect{types: []corev1.NodeConditionType{}},
 			}),
 		)
 	})

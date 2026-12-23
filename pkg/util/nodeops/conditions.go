@@ -12,10 +12,8 @@ import (
 	v1alpha1 "github.com/gardener/machine-controller-manager/pkg/apis/machine/v1alpha1"
 	v1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
-	"k8s.io/apimachinery/pkg/util/sets"
 	clientset "k8s.io/client-go/kubernetes"
 	clientretry "k8s.io/client-go/util/retry"
-	"k8s.io/klog/v2"
 )
 
 // CloneAndAddCondition adds condition to the conditions slice if it has changed.
@@ -163,25 +161,4 @@ func NodeConditionsHaveChanged(oldConditions []v1.NodeCondition, newConditions [
 	}
 
 	return addedOrUpdatedConditions, removedConditions, len(addedOrUpdatedConditions) != 0 || len(removedConditions) != 0
-}
-
-// FilterAllowedConditions preserves machine-only conditions (see [IsMachineOnlyCondition]) from existing
-// and keeps node conditions only if allowed
-func FilterAllowedConditions(existing, nodeConditions []v1.NodeCondition, allowed sets.Set[v1.NodeConditionType]) []v1.NodeCondition {
-	filtered := make([]v1.NodeCondition, 0, len(nodeConditions))
-
-	for _, cond := range existing {
-		if IsMachineOnlyCondition(cond.Type) {
-			filtered = append(filtered, cond)
-		}
-	}
-
-	for _, cond := range nodeConditions {
-		if allowed.Has(cond.Type) {
-			filtered = append(filtered, cond)
-		} else {
-			klog.V(4).Infof("Filtering out node condition of type %q as it is not allowed", cond.Type)
-		}
-	}
-	return filtered
 }

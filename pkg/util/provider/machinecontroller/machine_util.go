@@ -914,14 +914,6 @@ func (c *controller) reconcileMachineHealth(ctx context.Context, machine *v1alph
 			cloneDirty = true
 		}
 	} else {
-		filteredNodeConditions := c.filterNodeConditions(machine, node.Status.Conditions)
-		populatedConditions, removedConditions, isChanged := nodeops.NodeConditionsHaveChanged(machine.Status.Conditions, filteredNodeConditions)
-		if isChanged {
-			clone.Status.Conditions = filteredNodeConditions
-			klog.V(3).Infof("Conditions of node %q backing machine %q with providerID %q have changed.\nAdded/Updated Conditions:\n\n%s\nRemoved Conditions:\n\n%s\n", getNodeName(machine), machine.Name, getProviderID(machine), getFormattedNodeConditions(populatedConditions), getFormattedNodeConditions(removedConditions))
-			cloneDirty = true
-		}
-
 		// During the period when the machine is undergoing an in-place update or has failed to update,
 		// we cannot definitively determine if the machine is healthy.
 		// Because if the machine failed to update in-place, the severity of the failure is uncertain.
@@ -977,7 +969,7 @@ func (c *controller) reconcileMachineHealth(ctx context.Context, machine *v1alph
 				if clone.Status.CurrentStatus.Phase == v1alpha1.MachineRunning {
 					// If machine is not healthy, and current phase is Running,
 					// change the machinePhase to Unknown and activate health check timeout
-					description = fmt.Sprintf("Machine %s is unhealthy - changing MachinePhase to Unknown. Node conditions: %+v", clone.Name, clone.Status.Conditions)
+					description = fmt.Sprintf("Machine %s is unhealthy - changing MachinePhase to Unknown. Node conditions: %+v", clone.Name, node.Status.Conditions)
 					klog.Warning(description)
 
 					clone.Status.CurrentStatus = v1alpha1.CurrentStatus{
@@ -1156,18 +1148,6 @@ func (c *controller) reconcileMachineHealth(ctx context.Context, machine *v1alph
 	return machineutils.LongRetry, nil
 }
 
-func getFormattedNodeConditions(conditions []v1.NodeCondition) string {
-	var result string
-	if len(conditions) == 0 {
-		return "<none>\n"
-	}
-
-	for _, c := range conditions {
-		result = fmt.Sprintf("%sType: %s | Status: %s | Reason: %s | Message: %s\n", result, c.Type, c.Status, c.Reason, c.Message)
-	}
-	return result
-}
-
 /*
 	SECTION
 	Manipulate Finalizers
@@ -1221,25 +1201,21 @@ Helper Functions
 */
 // isHealthy determines whether the machine is healthy based on the conditions of its backing node.
 func (c *controller) isHealthy(machine *v1alpha1.Machine, node *v1.Node) bool {
-	if node == nil || len(node.Status.Conditions) == 0 {
+	if node == nil {
 		return false
 	}
-	unhealthyConditions := c.effectiveNodeConditionSet(machine)
-
-	nodeReadyPresent := false
+	// The node must report Ready=True.
+	if nodeReady := nodeops.GetCondition(node, v1.NodeReady); nodeReady == nil || nodeReady.Status != v1.ConditionTrue {
+		return false
+	}
+	// None of the configured unhealthy conditions may be tripped.
+	unhealthyConditions := c.getEffectiveNodeConditions(machine)
 	for _, condition := range node.Status.Conditions {
-		if condition.Type == v1.NodeReady {
-			nodeReadyPresent = true
-			if condition.Status != v1.ConditionTrue {
-				return false
-			}
-			continue
-		}
 		if unhealthyConditions.Has(condition.Type) && condition.Status != v1.ConditionFalse {
 			return false
 		}
 	}
-	return nodeReadyPresent
+	return true
 }
 
 func criticalComponentsNotReadyTaintPresent(node *v1.Node) bool {
@@ -2120,21 +2096,15 @@ func (c *controller) getEffectiveMachinePreserveTimeout(machine *v1alpha1.Machin
 	return effectivePreserveTimeout
 }
 
-// getEffectiveNodeConditions returns the nodeConditions set on the machine-object, otherwise returns the conditions set using the global-flag.
-func (c *controller) getEffectiveNodeConditions(machine *v1alpha1.Machine) *string {
-	var effectiveNodeConditions *string
+// getEffectiveNodeConditions returns the set of node-condition types that mark a node unhealthy:
+// those configured on the machine object, otherwise those set via the global flag.
+func (c *controller) getEffectiveNodeConditions(machine *v1alpha1.Machine) sets.Set[v1.NodeConditionType] {
+	raw := c.nodeConditions
 	if machine.Spec.MachineConfiguration != nil && machine.Spec.MachineConfiguration.NodeConditions != nil {
-		effectiveNodeConditions = machine.Spec.MachineConfiguration.NodeConditions
-	} else {
-		effectiveNodeConditions = &c.nodeConditions
+		raw = *machine.Spec.MachineConfiguration.NodeConditions
 	}
-	return effectiveNodeConditions
-}
-
-// effectiveNodeConditionSet parses the machine's effective node-conditions string into a set.
-func (c *controller) effectiveNodeConditionSet(machine *v1alpha1.Machine) sets.Set[v1.NodeConditionType] {
 	conditions := sets.New[v1.NodeConditionType]()
-	for _, t := range strings.Split(*c.getEffectiveNodeConditions(machine), ",") {
+	for _, t := range strings.Split(raw, ",") {
 		if t != "" {
 			conditions.Insert(v1.NodeConditionType(t))
 		}
@@ -2150,13 +2120,6 @@ func getNodeReadyAndReadonlyFSConditions(node *v1.Node) (nodeReadyCondition, rea
 		readOnlyFileSystemCondition = *cond
 	}
 	return
-}
-
-// filterNodeConditions keeps machine-only conditions already on the machine plus allowed node conditions.
-// The allowed set is AllowedNodeConditionTypes plus any node conditions configured on the machine.
-func (c *controller) filterNodeConditions(machine *v1alpha1.Machine, conditions []v1.NodeCondition) []v1.NodeCondition {
-	allowed := v1alpha1.AllowedNodeConditionTypes.Union(c.effectiveNodeConditionSet(machine))
-	return nodeops.FilterAllowedConditions(machine.Status.Conditions, conditions, allowed)
 }
 
 // UpdateNodeTerminationCondition updates termination condition on the node object
