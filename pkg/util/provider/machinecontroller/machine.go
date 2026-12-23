@@ -870,7 +870,9 @@ func (c *controller) manageMachinePreservation(ctx context.Context, machine *v1a
 	// A Failed+expired machine is deliberately left untouched: the machineSet controller is the sole
 	// actor responsible for terminating it. This does not apply to preserve=false, which always stops.
 	switch preserveAnnotationValue {
-	case machineutils.PreserveMachineAnnotationValueFalse:
+	// preserveAnnotationValue == "" implies the preservation annotation was deleted to indicate that
+	// preservation must be stopped
+	case "", machineutils.PreserveMachineAnnotationValueFalse:
 		clone, node, err = c.stopPreservationIfActive(ctx, clone, node, false)
 	case machineutils.PreserveMachineAnnotationValueWhenFailed:
 		if !failed {
