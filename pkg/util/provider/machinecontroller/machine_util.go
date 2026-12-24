@@ -276,7 +276,8 @@ func (c *controller) updateNodeConditionBasedOnLabel(ctx context.Context, machin
 
 	if !updateCondition {
 		if _, ok := nodeCopy.Labels[v1alpha1.LabelKeyNodeSelectedForUpdate]; ok {
-			if inPlaceCond.Reason == v1alpha1.CandidateForUpdate {
+			switch inPlaceCond.Reason {
+			case v1alpha1.CandidateForUpdate:
 				nodeCopy = nodeops.AddOrUpdateCondition(nodeCopy, v1.NodeCondition{
 					Type:               v1alpha1.NodeInPlaceUpdate,
 					Status:             v1.ConditionTrue,
@@ -285,7 +286,7 @@ func (c *controller) updateNodeConditionBasedOnLabel(ctx context.Context, machin
 					Message:            "Node is selected for in-place update",
 				})
 				updateCondition = true
-			} else if inPlaceCond.Reason == v1alpha1.SelectedForUpdate {
+			case v1alpha1.SelectedForUpdate:
 				// node still not has been drained
 				return machineutils.MediumRetry, nil
 			}
@@ -293,7 +294,8 @@ func (c *controller) updateNodeConditionBasedOnLabel(ctx context.Context, machin
 	}
 
 	if !updateCondition {
-		if nodeCopy.Labels[v1alpha1.LabelKeyNodeUpdateResult] == v1alpha1.LabelValueNodeUpdateSuccessful {
+		switch nodeCopy.Labels[v1alpha1.LabelKeyNodeUpdateResult] {
+		case v1alpha1.LabelValueNodeUpdateSuccessful:
 			if inPlaceCond != nil && inPlaceCond.Reason == v1alpha1.UpdateSuccessful {
 				return machineutils.LongRetry, nil
 			}
@@ -305,7 +307,7 @@ func (c *controller) updateNodeConditionBasedOnLabel(ctx context.Context, machin
 				Message:            "Node in-place update successful",
 			})
 			updateCondition = true
-		} else if nodeCopy.Labels[v1alpha1.LabelKeyNodeUpdateResult] == v1alpha1.LabelValueNodeUpdateFailed {
+		case v1alpha1.LabelValueNodeUpdateFailed:
 			if inPlaceCond != nil && inPlaceCond.Reason == v1alpha1.UpdateFailed {
 				return machineutils.LongRetry, nil
 			}

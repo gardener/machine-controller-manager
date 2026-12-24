@@ -779,9 +779,7 @@ func (c *controller) filterMachinesWithUpdateSuccessfulLabel(machines []*v1alpha
 			if err != nil {
 				continue
 			}
-			cond := nodeops.GetCondition(node, v1alpha1.NodeInPlaceUpdate)
-			// only consider machines with the update successful condition
-			if cond != nil && cond.Reason == v1alpha1.UpdateSuccessful {
+			if nodeInPlaceUpdateSucceeded(node) {
 				machinesWithUpdateSuccessfulLabel = append(machinesWithUpdateSuccessfulLabel, machine)
 			}
 		}
