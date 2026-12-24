@@ -284,9 +284,6 @@ const (
 
 	// InstanceDeletionResumed indicates that instance deletion is no longer suspended
 	InstanceDeletionResumed string = "InstanceDeletionResumed"
-
-	// NodeReadonlyFilesystem is a node condition type set by the kubelet when a kernel-detected read-only filesystem is observed
-	NodeReadonlyFilesystem corev1.NodeConditionType = "ReadonlyFilesystem"
 )
 
 // CurrentStatus contains information about the current status of Machine.

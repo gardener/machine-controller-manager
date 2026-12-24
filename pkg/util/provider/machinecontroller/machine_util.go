@@ -969,7 +969,7 @@ func (c *controller) reconcileMachineHealth(ctx context.Context, machine *v1alph
 				if clone.Status.CurrentStatus.Phase == v1alpha1.MachineRunning {
 					// If machine is not healthy, and current phase is Running,
 					// change the machinePhase to Unknown and activate health check timeout
-					description = fmt.Sprintf("Machine %s is unhealthy - changing MachinePhase to Unknown. Node conditions: %+v", clone.Name, node.Status.Conditions)
+					description = fmt.Sprintf("Machine %s is unhealthy - changing MachinePhase to Unknown.", clone.Name)
 					klog.Warning(description)
 
 					clone.Status.CurrentStatus = v1alpha1.CurrentStatus{
@@ -1212,6 +1212,7 @@ func (c *controller) isHealthy(machine *v1alpha1.Machine, node *v1.Node) bool {
 	unhealthyConditions := c.getEffectiveNodeConditions(machine)
 	for _, condition := range node.Status.Conditions {
 		if unhealthyConditions.Has(condition.Type) && condition.Status != v1.ConditionFalse {
+			klog.V(3).Infof("Node %q for machine %q has unhealthy condition %q with status %q", getNodeName(machine), machine.Name, condition.Type, condition.Status)
 			return false
 		}
 	}
@@ -1406,7 +1407,7 @@ func (c *controller) drainNodeForInPlace(ctx context.Context, machine *v1alpha1.
 
 	// verify and log node object's existence
 	if node, err = c.nodeLister.Get(nodeName); err == nil {
-		nodeReadyCondition, readOnlyFileSystemCondition = getNodeReadyAndReadonlyFSConditions(node)
+		nodeReadyCondition, readOnlyFileSystemCondition = getNodeReadyAndReadOnlyFSConditions(node)
 		klog.V(3).Infof("(drainNode) For node %q, machine %q, nodeReadyCondition: %s, readOnlyFileSystemCondition: %s", nodeName, machine.Name, nodeReadyCondition, readOnlyFileSystemCondition)
 	} else if apierrors.IsNotFound(err) {
 		klog.Warningf("(drainNode) Node %q for machine %q doesn't exist. Skipping drain.", nodeName, machine.Name)
@@ -1553,7 +1554,7 @@ func (c *controller) drainNode(ctx context.Context, deleteMachineRequest *driver
 	}
 	// verify and log node object's existence
 	if node, err := c.nodeLister.Get(nodeName); err == nil {
-		nodeReadyCondition, readOnlyFileSystemCondition = getNodeReadyAndReadonlyFSConditions(node)
+		nodeReadyCondition, readOnlyFileSystemCondition = getNodeReadyAndReadOnlyFSConditions(node)
 		klog.V(3).Infof("(drainNode) For node %q, machine %q, nodeReadyCondition: %s, readOnlyFileSystemCondition: %s", nodeName, machine.Name, nodeReadyCondition, readOnlyFileSystemCondition)
 	} else if apierrors.IsNotFound(err) {
 		klog.Warningf("(drainNode) Node %q for machine %q doesn't exist. Skipping drain.", nodeName, machine.Name)
@@ -2112,11 +2113,16 @@ func (c *controller) getEffectiveNodeConditions(machine *v1alpha1.Machine) sets.
 	return conditions
 }
 
-func getNodeReadyAndReadonlyFSConditions(node *v1.Node) (nodeReadyCondition, readOnlyFileSystemCondition v1.NodeCondition) {
+func getNodeReadyAndReadOnlyFSConditions(node *v1.Node) (nodeReadyCondition, readOnlyFileSystemCondition v1.NodeCondition) {
+	var (
+		// NodeReadonlyFilesystem is a node condition type set by the NPD when a read-only filesystem is observed
+		NodeReadonlyFilesystem v1.NodeConditionType = "ReadonlyFilesystem"
+	)
+
 	if cond := nodeops.GetCondition(node, v1.NodeReady); cond != nil {
 		nodeReadyCondition = *cond
 	}
-	if cond := nodeops.GetCondition(node, v1alpha1.NodeReadonlyFilesystem); cond != nil {
+	if cond := nodeops.GetCondition(node, NodeReadonlyFilesystem); cond != nil {
 		readOnlyFileSystemCondition = *cond
 	}
 	return
@@ -2686,7 +2692,7 @@ func (c *controller) drainPreservedNode(ctx context.Context, machine *v1alpha1.M
 	// verify and log node object's existence
 	node, err := c.nodeLister.Get(nodeName)
 	if err == nil {
-		nodeReadyCondition, readOnlyFileSystemCondition = getNodeReadyAndReadonlyFSConditions(node)
+		nodeReadyCondition, readOnlyFileSystemCondition = getNodeReadyAndReadOnlyFSConditions(node)
 		klog.V(3).Infof("(drainPreservedNode) For node %q, machine %q, nodeReadyCondition: %s, readOnlyFileSystemCondition: %s", nodeName, machine.Name, nodeReadyCondition, readOnlyFileSystemCondition)
 	} else if apierrors.IsNotFound(err) {
 		klog.Warningf("(drainPreservedNode) Node %q for machine %q doesn't exist. Skipping drain.", nodeName, machine.Name)
