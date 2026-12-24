@@ -7,6 +7,7 @@ package controller
 
 import (
 	"context"
+	"errors"
 	"time"
 
 	"github.com/gardener/machine-controller-manager/pkg/apis/machine/v1alpha1"
@@ -164,11 +165,11 @@ func (c *controller) AnnotateNodesUnmanagedByMCM(ctx context.Context) (machineut
 		return machineutils.LongRetry, err
 	}
 	for _, node := range nodes {
-		machine, err := c.getMachineFromNode(node.Name)
+		machine, err := machineutils.GetMachineFromNode(c.machineLister, node.Name)
 		if err != nil {
-			if err == errMultipleMachineMatch {
+			if errors.Is(err, machineutils.ErrMultipleMachineMatch) {
 				klog.Errorf("Couldn't fetch machine, Error: %s", err)
-			} else if err == errNoMachineMatch {
+			} else if errors.Is(err, machineutils.ErrNoMachineMatch) {
 
 				if time.Since(node.CreationTimestamp.Time) < c.safetyOptions.MachineCreationTimeout.Duration {
 					// node creationTimestamp is NOT before now() - machineCreationTimeout

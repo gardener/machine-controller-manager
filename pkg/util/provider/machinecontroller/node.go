@@ -24,15 +24,8 @@ import (
 
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
-	"k8s.io/apimachinery/pkg/labels"
-	"k8s.io/apimachinery/pkg/selection"
 	"k8s.io/apimachinery/pkg/types"
 	"k8s.io/apimachinery/pkg/util/sets"
-)
-
-var (
-	errMultipleMachineMatch = errors.New("multiple machines matching node")
-	errNoMachineMatch       = errors.New("no machines matching node found")
 )
 
 func (c *controller) addNode(obj any) {
@@ -67,7 +60,7 @@ func (c *controller) updateNode(oldObj, newObj any) {
 	// Do not process node updates if there is no associated machine
 	// In case of transient errors while fetching machine, do not retry
 	// as the update handler will be triggered again due to kubelet updates.
-	machine, err := c.getMachineFromNode(node.Name)
+	machine, err := machineutils.GetMachineFromNode(c.machineLister, node.Name)
 	if err != nil {
 		klog.Errorf("unable to handle update event for node %q, couldn't fetch associated machine. Error: %v", node.Name, err)
 		return
@@ -149,11 +142,11 @@ func (c *controller) reconcileClusterNodeKey(key string) error {
 		return nil
 	}
 
-	// Ignore node updates without an associated machine. Retry only for errors other than errNoMachineMatch;
+	// Ignore node updates without an associated machine. Retry only for errors other than ErrNoMachineMatch;
 	// transient fetch errors will be eventually requeued by the update handler due to kubelet updates.
-	machine, err := c.getMachineFromNode(node.Name)
+	machine, err := machineutils.GetMachineFromNode(c.machineLister, node.Name)
 	if err != nil {
-		if errors.Is(err, errNoMachineMatch) {
+		if errors.Is(err, machineutils.ErrNoMachineMatch) {
 			klog.Errorf("ClusterNode %q: No machine found matching node, skipping adding finalizers", key)
 			return nil
 		}
@@ -186,7 +179,7 @@ func (c *controller) reconcileClusterNodeKey(key string) error {
 
 // triggerMachineDeletion triggers deletion for the machine associated with the given node name.
 func (c *controller) triggerMachineDeletion(ctx context.Context, nodeName string) error {
-	machine, err := c.getMachineFromNode(nodeName)
+	machine, err := machineutils.GetMachineFromNode(c.machineLister, nodeName)
 	if err != nil {
 		klog.Errorf("couldn't fetch associated machine for node %s: %v", nodeName, err)
 		return err
@@ -219,28 +212,6 @@ func (c *controller) enqueueNodeAfter(obj any, after machineutils.RetryPeriod, r
 		klog.Infof("Adding node object to queue %q after %s, reason: %s", key, time.Duration(after), reason)
 		c.nodeQueue.AddAfter(key, time.Duration(after))
 	}
-}
-
-func (c *controller) getMachineFromNode(nodeName string) (*v1alpha1.Machine, error) {
-	var (
-		list     = []string{nodeName}
-		selector = labels.NewSelector()
-		req, _   = labels.NewRequirement("node", selection.Equals, list)
-	)
-
-	selector = selector.Add(*req)
-	machines, err := c.machineLister.List(selector)
-	if err != nil {
-		return nil, err
-	}
-
-	if len(machines) > 1 {
-		return nil, errMultipleMachineMatch
-	} else if len(machines) < 1 {
-		return nil, errNoMachineMatch
-	}
-
-	return machines[0], nil
 }
 
 func (c *controller) addNodeFinalizers(ctx context.Context, node *corev1.Node) error {

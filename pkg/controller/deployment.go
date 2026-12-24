@@ -251,8 +251,9 @@ func (c *controller) updateNodeToMachineDeployment(old, cur any) {
 	}
 
 	if !nodeInPlaceUpdateSucceeded(oldNode) && nodeInPlaceUpdateSucceeded(curNode) {
-		machine := c.getMachineForNode(curNode.Name)
-		if machine == nil {
+		machine, err := machineutils.GetMachineFromNode(c.machineLister, curNode.Name)
+		if err != nil {
+			klog.Infof("Could not get machine for node %q: %v; skipping reconciliation for InPlaceUpdate", curNode.Name, err)
 			return
 		}
 		if d := c.getMachineDeploymentForMachine(machine); d != nil {
@@ -266,20 +267,6 @@ func (c *controller) updateNodeToMachineDeployment(old, cur any) {
 func nodeInPlaceUpdateSucceeded(node *v1.Node) bool {
 	cond := nodeops.GetCondition(node, v1alpha1.NodeInPlaceUpdate)
 	return cond != nil && cond.Reason == v1alpha1.UpdateSuccessful
-}
-
-// getMachineForNode returns the machine backed by the given node, or nil if none is found.
-func (c *controller) getMachineForNode(nodeName string) *v1alpha1.Machine {
-	machines, err := c.machineLister.List(labels.SelectorFromSet(labels.Set{v1alpha1.NodeLabelKey: nodeName}))
-	if err != nil {
-		klog.Errorf("Could not list machines for node %q: %v", nodeName, err)
-		return nil
-	}
-	if len(machines) != 1 {
-		klog.V(4).Infof("Expected exactly one machine for node %q, found %d; skipping", nodeName, len(machines))
-		return nil
-	}
-	return machines[0]
 }
 
 // deleteMachine will enqueue a Recreate Deployment once all of its Machines have stopped running.
