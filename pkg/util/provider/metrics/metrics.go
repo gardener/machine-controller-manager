@@ -46,14 +46,6 @@ var (
 	}, []string{"name", "namespace", "createdAt",
 		"spec_provider_id", "spec_class_api_group", "spec_class_kind", "spec_class_name", "node_name"})
 
-	// MachineStatusCondition Information of the mcm managed Machines' status conditions
-	MachineStatusCondition = prometheus.NewGaugeVec(prometheus.GaugeOpts{
-		Namespace: namespace,
-		Subsystem: machineSubsystem,
-		Name:      "status_condition",
-		Help:      "Information of the mcm managed Machines' status conditions.",
-	}, []string{"name", "namespace", "condition"})
-
 	// MachineCreateDurationSeconds is the Prometheus gauge metric representing the time duration
 	// in seconds to create a Machine of a MachineDeployment from the time of Machine creation.
 	MachineCreateDurationSeconds = prometheus.NewGaugeVec(prometheus.GaugeOpts{
@@ -234,7 +226,6 @@ func IncrementNumFailedToJoin(machine *v1alpha1.Machine, machineClass *v1alpha1.
 
 func registerMachineSubsystemMetrics() {
 	prometheus.MustRegister(MachineInfo)
-	prometheus.MustRegister(MachineStatusCondition)
 	prometheus.MustRegister(MachineCreateDurationSeconds)
 	prometheus.MustRegister(MachineInitializeDurationSeconds)
 	prometheus.MustRegister(MachineJoinDurationSeconds)

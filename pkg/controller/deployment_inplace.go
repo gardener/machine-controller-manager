@@ -132,12 +132,17 @@ func (c *controller) rolloutInPlace(ctx context.Context, d *v1alpha1.MachineDepl
 
 // syncMachineSets syncs the machine sets by scaling up the new machine set and scaling down the old machine sets to the required replicas.
 func (c *controller) syncMachineSets(ctx context.Context, oldMachineSets []*v1alpha1.MachineSet, newMachineSet *v1alpha1.MachineSet, deployment *v1alpha1.MachineDeployment) error {
+	// In-place rollout reads node conditions from the target cluster; without a node lister it cannot proceed.
+	if c.nodeLister == nil {
+		return fmt.Errorf("cannot perform in-place rollout for machine deployment %q: target node lister is not configured", deployment.Name)
+	}
+
 	newMachines, err := c.machineLister.List(labels.SelectorFromSet(newMachineSet.Spec.Selector.MatchLabels))
 	if err != nil {
 		return err
 	}
 
-	machinesWithUpdateSuccessfulLabel := filterMachinesWithUpdateSuccessfulLabel(newMachines)
+	machinesWithUpdateSuccessfulLabel := c.filterMachinesWithUpdateSuccessfulLabel(newMachines)
 	if len(machinesWithUpdateSuccessfulLabel) > 0 {
 		klog.V(3).Infof("Found %d machine(s) with label %q=%q in new machine set %q", len(machinesWithUpdateSuccessfulLabel), v1alpha1.LabelKeyNodeUpdateResult, v1alpha1.LabelValueNodeUpdateSuccessful, newMachineSet.Name)
 	}
@@ -379,7 +384,7 @@ func (c *controller) transferMachinesFromOldToNewMachineSet(ctx context.Context,
 				return addedNewReplicasCount, fmt.Errorf("failed to get node %s for machine %s: %w", nodeName, oldMachine.Name, err)
 			}
 
-			cond := machineutils.GetMachineCondition(oldMachine, v1alpha1.NodeInPlaceUpdate)
+			cond := nodeops.GetCondition(node, v1alpha1.NodeInPlaceUpdate)
 			if isUpdateNotSuccessful(cond, node.Labels) || oldMachine.Status.CurrentStatus.Phase == v1alpha1.MachineInPlaceUpdating {
 				continue
 			}

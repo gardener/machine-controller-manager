@@ -767,13 +767,19 @@ func GetNewMachineSet(ctx context.Context, deployment *v1alpha1.MachineDeploymen
 	return FindNewMachineSet(deployment, rsList), nil
 }
 
-func filterMachinesWithUpdateSuccessfulLabel(machines []*v1alpha1.Machine) []*v1alpha1.Machine {
+func (c *controller) filterMachinesWithUpdateSuccessfulLabel(machines []*v1alpha1.Machine) []*v1alpha1.Machine {
 	machinesWithUpdateSuccessfulLabel := make([]*v1alpha1.Machine, 0, len(machines))
 	for _, machine := range machines {
 		if labelValue, ok := machine.Labels[v1alpha1.LabelKeyNodeUpdateResult]; ok && labelValue == v1alpha1.LabelValueNodeUpdateSuccessful {
-			cond := machineutils.GetMachineCondition(machine, v1alpha1.NodeInPlaceUpdate)
-			// only consider machines with the update successful condition
-			if cond != nil && cond.Reason == v1alpha1.UpdateSuccessful {
+			nodeName, ok := machine.Labels[v1alpha1.NodeLabelKey]
+			if !ok {
+				continue
+			}
+			node, err := c.nodeLister.Get(nodeName)
+			if err != nil {
+				continue
+			}
+			if nodeInPlaceUpdateSucceeded(node) {
 				machinesWithUpdateSuccessfulLabel = append(machinesWithUpdateSuccessfulLabel, machine)
 			}
 		}

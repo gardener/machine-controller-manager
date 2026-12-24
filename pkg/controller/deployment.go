@@ -48,6 +48,7 @@ import (
 	"github.com/gardener/machine-controller-manager/pkg/apis/machine/v1alpha1"
 	"github.com/gardener/machine-controller-manager/pkg/apis/machine/validation"
 	"github.com/gardener/machine-controller-manager/pkg/util/annotations"
+	"github.com/gardener/machine-controller-manager/pkg/util/nodeops"
 	"github.com/gardener/machine-controller-manager/pkg/util/provider/machineutils"
 )
 
@@ -237,30 +238,35 @@ func (c *controller) deleteMachineSetToDeployment(obj any) {
 	c.enqueueMachineDeployment(d)
 }
 
-// updateMachineToMachineDeployment will enqueue the machine deployment if the machine InPlaceUpdate node condition changes to UpdateSuccessful.
-func (c *controller) updateMachineToMachineDeployment(old, cur any) {
-	oldMachine, ok := old.(*v1alpha1.Machine)
+// updateNodeToMachineDeployment enqueues the machine deployment owning a node once the node's
+// InPlaceUpdate condition reports a successful update.
+func (c *controller) updateNodeToMachineDeployment(old, cur any) {
+	oldNode, ok := old.(*v1.Node)
+	if !ok {
+		return
+	}
+	curNode, ok := cur.(*v1.Node)
 	if !ok {
 		return
 	}
 
-	curMachine, ok := cur.(*v1alpha1.Machine)
-	if !ok {
-		return
-	}
-
-	oldMachineCondition := machineutils.GetMachineCondition(oldMachine, v1alpha1.NodeInPlaceUpdate)
-	currMachineCondition := machineutils.GetMachineCondition(curMachine, v1alpha1.NodeInPlaceUpdate)
-
-	oldMachineConditionReasonUpdateSuccessful := oldMachineCondition != nil && oldMachineCondition.Reason == v1alpha1.UpdateSuccessful
-	currMachineConditionReasonUpdateSuccessful := currMachineCondition != nil && currMachineCondition.Reason == v1alpha1.UpdateSuccessful
-
-	if !oldMachineConditionReasonUpdateSuccessful && currMachineConditionReasonUpdateSuccessful {
-		d := c.getMachineDeploymentForMachine(curMachine)
-		if d != nil {
+	if !nodeInPlaceUpdateSucceeded(oldNode) && nodeInPlaceUpdateSucceeded(curNode) {
+		machine, err := machineutils.GetMachineFromNode(c.machineLister, curNode.Name)
+		if err != nil {
+			klog.Infof("Could not get machine for node %q: %v; skipping reconciliation for InPlaceUpdate", curNode.Name, err)
+			return
+		}
+		if d := c.getMachineDeploymentForMachine(machine); d != nil {
 			c.enqueueMachineDeployment(d)
 		}
 	}
+}
+
+// nodeInPlaceUpdateSucceeded reports whether the node carries the InPlaceUpdate condition with
+// reason UpdateSuccessful.
+func nodeInPlaceUpdateSucceeded(node *v1.Node) bool {
+	cond := nodeops.GetCondition(node, v1alpha1.NodeInPlaceUpdate)
+	return cond != nil && cond.Reason == v1alpha1.UpdateSuccessful
 }
 
 // deleteMachine will enqueue a Recreate Deployment once all of its Machines have stopped running.

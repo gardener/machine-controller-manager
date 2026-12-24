@@ -8,10 +8,12 @@ package nodeops
 import (
 	"context"
 	"fmt"
+	"strings"
 
 	v1alpha1 "github.com/gardener/machine-controller-manager/pkg/apis/machine/v1alpha1"
 	v1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/util/sets"
 	clientset "k8s.io/client-go/kubernetes"
 	clientretry "k8s.io/client-go/util/retry"
 )
@@ -109,66 +111,40 @@ func UpdateNodeConditions(ctx context.Context, c clientset.Interface, nodeName s
 	return updatedNode, nil
 }
 
-// IsMachineOnlyCondition returns true for condition types that are set by MCM, are machine-specific and not sourced from the node.
-func IsMachineOnlyCondition(condType v1.NodeConditionType) bool {
-	return condType == v1alpha1.ConditionMachineJoined
-}
-
-// NodeConditionsHaveChanged compares two node status.conditions to see if any of the statuses have changed.
-// Ignores machine-only conditions (see [IsMachineOnlyCondition]).
-// A Status change is considered a change for all condition types; for [v1alpha1.NodeInPlaceUpdate]
-// a Reason change is also considered a change.
-func NodeConditionsHaveChanged(oldConditions []v1.NodeCondition, newConditions []v1.NodeCondition) ([]v1.NodeCondition, []v1.NodeCondition, bool) {
-	var (
-		oldConditionsByType      = make(map[v1.NodeConditionType]v1.NodeCondition, len(oldConditions))
-		newConditionsByType      = make(map[v1.NodeConditionType]v1.NodeCondition, len(newConditions))
-		addedOrUpdatedConditions = make([]v1.NodeCondition, 0, len(newConditions))
-		removedConditions        = make([]v1.NodeCondition, 0, len(oldConditions))
-	)
-
+// NodeConditionsHaveChanged reports whether any node condition was added, removed, or had its
+// status changed between oldConditions and newConditions. For [v1alpha1.NodeInPlaceUpdate] a
+// Reason change is also treated as a change. Additionally returns a summary of the status
+// transitions of conditions whose type is in relevantConditions
+func NodeConditionsHaveChanged(oldConditions, newConditions []v1.NodeCondition, relevantConditions sets.Set[v1.NodeConditionType]) (bool, string) {
+	oldByType := make(map[v1.NodeConditionType]v1.NodeCondition, len(oldConditions))
 	for _, c := range oldConditions {
-		if IsMachineOnlyCondition(c.Type) {
-			continue
-		}
-		oldConditionsByType[c.Type] = c
+		oldByType[c.Type] = c
 	}
+	newByType := make(map[v1.NodeConditionType]v1.NodeCondition, len(newConditions))
 	for _, c := range newConditions {
-		if IsMachineOnlyCondition(c.Type) {
-			continue
-		}
-		newConditionsByType[c.Type] = c
+		newByType[c.Type] = c
 	}
 
-	// checking for any added/updated new condition
+	changed := len(oldConditions) != len(newConditions)
 	for _, c := range newConditions {
-		oldC, exists := oldConditionsByType[c.Type]
-		if !exists || (oldC.Status != c.Status) || (c.Type == v1alpha1.NodeInPlaceUpdate && oldC.Reason != c.Reason) {
-			addedOrUpdatedConditions = append(addedOrUpdatedConditions, c)
+		oldC, exists := oldByType[c.Type]
+		if !exists || oldC.Status != c.Status || (c.Type == v1alpha1.NodeInPlaceUpdate && oldC.Reason != c.Reason) {
+			changed = true
+			break
 		}
 	}
 
-	// checking for any deleted condition
-	for _, c := range oldConditions {
-		if IsMachineOnlyCondition(c.Type) {
-			continue
+	status := func(byType map[v1.NodeConditionType]v1.NodeCondition, t v1.NodeConditionType) string {
+		if c, ok := byType[t]; ok {
+			return string(c.Status)
 		}
-		if _, exists := newConditionsByType[c.Type]; !exists {
-			removedConditions = append(removedConditions, c)
+		return "<none>"
+	}
+	var healthChanges []string
+	for t := range relevantConditions {
+		if from, to := status(oldByType, t), status(newByType, t); from != to {
+			healthChanges = append(healthChanges, fmt.Sprintf("%s: changed from %s to %s", t, from, to))
 		}
 	}
-
-	return addedOrUpdatedConditions, removedConditions, len(addedOrUpdatedConditions) != 0 || len(removedConditions) != 0
-}
-
-// ReplacePreservingMachineOnlyConditions replaces existing with newConditions, re-inserting any
-// machine-only conditions (see [IsMachineOnlyCondition]) from existing so they are not lost when newConditions
-// originates from an external source (e.g. a node) that is unaware of MCM-internal condition types.
-func ReplacePreservingMachineOnlyConditions(existing, newConditions []v1.NodeCondition) []v1.NodeCondition {
-	result := newConditions
-	for _, c := range existing {
-		if IsMachineOnlyCondition(c.Type) {
-			result, _ = CloneAndAddCondition(result, c)
-		}
-	}
-	return result
+	return changed, strings.Join(healthChanges, ", ")
 }
