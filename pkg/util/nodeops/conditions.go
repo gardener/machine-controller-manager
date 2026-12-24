@@ -8,10 +8,12 @@ package nodeops
 import (
 	"context"
 	"fmt"
+	"strings"
 
 	v1alpha1 "github.com/gardener/machine-controller-manager/pkg/apis/machine/v1alpha1"
 	v1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/util/sets"
 	clientset "k8s.io/client-go/kubernetes"
 	clientretry "k8s.io/client-go/util/retry"
 )
@@ -111,22 +113,38 @@ func UpdateNodeConditions(ctx context.Context, c clientset.Interface, nodeName s
 
 // NodeConditionsHaveChanged reports whether any node condition was added, removed, or had its
 // status changed between oldConditions and newConditions. For [v1alpha1.NodeInPlaceUpdate] a
-// Reason change is also treated as a change.
-func NodeConditionsHaveChanged(oldConditions []v1.NodeCondition, newConditions []v1.NodeCondition) bool {
-	if len(oldConditions) != len(newConditions) {
-		return true
-	}
-
-	oldConditionsByType := make(map[v1.NodeConditionType]v1.NodeCondition, len(oldConditions))
+// Reason change is also treated as a change. Additionally returns a summary of the status
+// transitions of conditions whose type is in relevantConditions
+func NodeConditionsHaveChanged(oldConditions, newConditions []v1.NodeCondition, relevantConditions sets.Set[v1.NodeConditionType]) (bool, string) {
+	oldByType := make(map[v1.NodeConditionType]v1.NodeCondition, len(oldConditions))
 	for _, c := range oldConditions {
-		oldConditionsByType[c.Type] = c
+		oldByType[c.Type] = c
+	}
+	newByType := make(map[v1.NodeConditionType]v1.NodeCondition, len(newConditions))
+	for _, c := range newConditions {
+		newByType[c.Type] = c
 	}
 
+	changed := len(oldConditions) != len(newConditions)
 	for _, c := range newConditions {
-		oldC, exists := oldConditionsByType[c.Type]
+		oldC, exists := oldByType[c.Type]
 		if !exists || oldC.Status != c.Status || (c.Type == v1alpha1.NodeInPlaceUpdate && oldC.Reason != c.Reason) {
-			return true
+			changed = true
+			break
 		}
 	}
-	return false
+
+	status := func(byType map[v1.NodeConditionType]v1.NodeCondition, t v1.NodeConditionType) string {
+		if c, ok := byType[t]; ok {
+			return string(c.Status)
+		}
+		return "<none>"
+	}
+	var healthChanges []string
+	for t := range relevantConditions {
+		if from, to := status(oldByType, t), status(newByType, t); from != to {
+			healthChanges = append(healthChanges, fmt.Sprintf("%s: changed from %s to %s", t, from, to))
+		}
+	}
+	return changed, strings.Join(healthChanges, ", ")
 }

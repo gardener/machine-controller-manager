@@ -96,7 +96,8 @@ var _ = Describe("machine", func() {
 						break
 					}
 				}
-				Expect(c.isHealthy(&testMachine, &testNode)).Should(BeIdenticalTo(expected))
+				healthy, _ := c.isHealthy(&testMachine, &testNode)
+				Expect(healthy).Should(BeIdenticalTo(expected))
 			},
 			Entry("with NodeReady is True", corev1.NodeReady, corev1.ConditionTrue, true),
 			Entry("with NodeReady is False", corev1.NodeReady, corev1.ConditionFalse, false),

@@ -874,25 +874,25 @@ func (c *controller) getCreateFailurePhase(machine *v1alpha1.Machine) v1alpha1.M
 // any change in node conditions or health
 func (c *controller) reconcileMachineHealth(ctx context.Context, machine *v1alpha1.Machine) (machineutils.RetryPeriod, error) {
 	var (
-		cloneDirty        = false
-		clone             = machine.DeepCopy()
-		description       string
-		lastOperationType v1alpha1.MachineOperationType
+		cloneDirty          = false
+		clone               = machine.DeepCopy()
+		description         string
+		lastOperationType   v1alpha1.MachineOperationType
+		unhealthyConditions string
 	)
 	machineClass, err := c.machineClassLister.MachineClasses(c.namespace).Get(machine.Spec.Class.Name)
 	if err != nil {
 		klog.Warningf("unable to get MachineClass %q for Machine %q: %v", machine.Spec.Class.Name, machine.Name, err)
 	}
 	node, err := c.nodeLister.Get(machine.Labels[v1alpha1.NodeLabelKey])
+	if err != nil && !apierrors.IsNotFound(err) {
+		// Any other types of errors while fetching node object
+		klog.Errorf("Error fetching node object for machine %q", machine.Name)
+		return machineutils.ShortRetry, err
+	}
 	if err != nil {
-		if !apierrors.IsNotFound(err) {
-			// Any other types of errors while fetching node object
-			klog.Errorf("Could not fetch node object for machine %q", machine.Name)
-			return machineutils.ShortRetry, err
-		}
 		// Node object is not found
-		if len(machine.Status.Conditions) > 0 &&
-			machine.Status.CurrentStatus.Phase == v1alpha1.MachineRunning {
+		if machine.Status.CurrentStatus.Phase == v1alpha1.MachineRunning {
 			// If machine has conditions on it,
 			// and corresponding node object went missing
 			// and if machine object still reports healthy
@@ -916,11 +916,11 @@ func (c *controller) reconcileMachineHealth(ctx context.Context, machine *v1alph
 			cloneDirty = true
 		}
 	} else {
-		// During the period when the machine is undergoing an in-place update or has failed to update,
-		// we cannot definitively determine if the machine is healthy.
-		// Because if the machine failed to update in-place, the severity of the failure is uncertain.
+		var healthy bool
+		healthy, unhealthyConditions = c.isHealthy(clone, node)
+		// Skip the health check during an in-place update, since the severity of a failed update is uncertain.
 		if machine.Status.CurrentStatus.Phase != v1alpha1.MachineInPlaceUpdating && machine.Status.CurrentStatus.Phase != v1alpha1.MachineInPlaceUpdateFailed {
-			if c.isHealthy(clone, node) {
+			if healthy {
 				updateTime := metav1.Now()
 				if clone.Status.CurrentStatus.Phase != v1alpha1.MachineRunning && !isPendingMachineWithCriticalComponentsNotReadyTaint(clone, node) {
 					if clone.Status.LastOperation.Type == v1alpha1.MachineOperationCreate &&
@@ -971,7 +971,7 @@ func (c *controller) reconcileMachineHealth(ctx context.Context, machine *v1alph
 				if clone.Status.CurrentStatus.Phase == v1alpha1.MachineRunning {
 					// If machine is not healthy, and current phase is Running,
 					// change the machinePhase to Unknown and activate health check timeout
-					description = fmt.Sprintf("Machine %s is unhealthy - changing MachinePhase to Unknown.", clone.Name)
+					description = fmt.Sprintf("Machine %s is unhealthy - changing MachinePhase to Unknown. Unhealthy node conditions: %s", clone.Name, unhealthyConditions)
 					klog.Warning(description)
 
 					clone.Status.CurrentStatus = v1alpha1.CurrentStatus{
@@ -1055,12 +1055,10 @@ func (c *controller) reconcileMachineHealth(ctx context.Context, machine *v1alph
 			// Machine health timeout occurred while joining or rejoining of machine
 			if !isMachinePending && !isMachineInPlaceUpdating && !disableHealthTimeout {
 				// Timeout occurred due to machine being unhealthy for too long
-				description = fmt.Sprintf(
-					"Machine %s health checks failing since last %s minutes. Updating machine phase to Failed. Node Conditions: %+v",
-					machine.Name,
-					timeOutDuration,
-					machine.Status.Conditions,
-				)
+				description = fmt.Sprintf("Machine %s health checks failing since last %s minutes. Updating machine phase to Failed.", machine.Name, timeOutDuration)
+				if unhealthyConditions != "" {
+					description += fmt.Sprintf(" Unhealthy node conditions: %s", unhealthyConditions)
+				}
 				machineDeployName := machineutils.GetMachineDeploymentName(machine)
 				// creating lock for machineDeployment, if not allocated
 				c.permitGiver.RegisterPermits(machineDeployName, 1)
@@ -1202,23 +1200,40 @@ SECTION
 Helper Functions
 */
 // isHealthy determines whether the machine is healthy based on the conditions of its backing node.
-func (c *controller) isHealthy(machine *v1alpha1.Machine, node *v1.Node) bool {
+// It returns whether the node is healthy and, when it is not, a summary of the conditions responsible.
+func (c *controller) isHealthy(machine *v1alpha1.Machine, node *v1.Node) (bool, string) {
 	if node == nil {
-		return false
+		return false, "node is nil"
 	}
-	// The node must report Ready=True.
-	if nodeReady := nodeops.GetCondition(node, v1.NodeReady); nodeReady == nil || nodeReady.Status != v1.ConditionTrue {
-		return false
+	var unhealthy []string
+	nodeReady := nodeops.GetCondition(node, v1.NodeReady)
+	switch {
+	case nodeReady == nil:
+		unhealthy = append(unhealthy, fmt.Sprintf("%s=<none>", v1.NodeReady))
+	case nodeReady.Status != v1.ConditionTrue:
+		unhealthy = append(unhealthy, formatNodeCondition(*nodeReady))
 	}
-	// None of the configured unhealthy conditions may be tripped.
 	unhealthyConditions := c.getEffectiveNodeConditions(machine)
 	for _, condition := range node.Status.Conditions {
 		if unhealthyConditions.Has(condition.Type) && condition.Status != v1.ConditionFalse {
-			klog.V(3).Infof("Node %q for machine %q has unhealthy condition %q with status %q", getNodeName(machine), machine.Name, condition.Type, condition.Status)
-			return false
+			unhealthy = append(unhealthy, formatNodeCondition(condition))
 		}
 	}
-	return true
+	if len(unhealthy) > 0 {
+		return false, strings.Join(unhealthy, ", ")
+	}
+	return true, ""
+}
+
+func formatNodeCondition(cond v1.NodeCondition) string {
+	s := fmt.Sprintf("%s=%s", cond.Type, cond.Status)
+	if cond.Reason != "" {
+		s += fmt.Sprintf("(%s)", cond.Reason)
+	}
+	if cond.Message != "" {
+		s += fmt.Sprintf(": %s", cond.Message)
+	}
+	return s
 }
 
 func criticalComponentsNotReadyTaintPresent(node *v1.Node) bool {
