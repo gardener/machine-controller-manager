@@ -184,7 +184,7 @@ type MachineStatus struct {
 	// `Node.status.addresses` after the node registers.
 	Addresses []corev1.NodeAddress
 
-	// Conditions of this machine, same as node
+	// Conditions on this machine
 	Conditions []corev1.NodeCondition
 
 	// Last operation refers to the status of the last operation performed

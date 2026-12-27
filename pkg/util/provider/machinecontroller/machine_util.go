@@ -893,9 +893,7 @@ func (c *controller) reconcileMachineHealth(ctx context.Context, machine *v1alph
 	if err != nil {
 		// Node object is not found
 		if machine.Status.CurrentStatus.Phase == v1alpha1.MachineRunning {
-			// If machine has conditions on it,
-			// and corresponding node object went missing
-			// and if machine object still reports healthy
+			// Corresponding node object went missing while the machine object still reports healthy
 			description = fmt.Sprintf(
 				"Node object went missing. Machine %s is unhealthy - changing MachinePhase to Unknown",
 				machine.Name,
@@ -2132,15 +2130,16 @@ func (c *controller) getEffectiveNodeConditions(machine *v1alpha1.Machine) sets.
 
 func getNodeReadyAndReadOnlyFSConditions(node *v1.Node) (nodeReadyCondition, readOnlyFileSystemCondition v1.NodeCondition) {
 	var (
-		// NodeReadonlyFilesystem is a node condition type set by the NPD when a read-only filesystem is observed
-		NodeReadonlyFilesystem v1.NodeConditionType = "ReadonlyFilesystem"
+		// nodeReadonlyFilesystem is the node condition type set by the NPD when a read-only filesystem is observed.
+		nodeReadonlyFilesystem v1.NodeConditionType = "ReadonlyFilesystem"
 	)
-
-	if cond := nodeops.GetCondition(node, v1.NodeReady); cond != nil {
-		nodeReadyCondition = *cond
-	}
-	if cond := nodeops.GetCondition(node, NodeReadonlyFilesystem); cond != nil {
-		readOnlyFileSystemCondition = *cond
+	for _, cond := range node.Status.Conditions {
+		switch cond.Type {
+		case v1.NodeReady:
+			nodeReadyCondition = cond
+		case nodeReadonlyFilesystem:
+			readOnlyFileSystemCondition = cond
+		}
 	}
 	return
 }

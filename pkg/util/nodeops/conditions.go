@@ -53,6 +53,9 @@ func AddOrUpdateCondition(node *v1.Node, condition v1.NodeCondition) *v1.Node {
 
 // GetCondition returns a condition matching the type from the node's status
 func GetCondition(node *v1.Node, conditionType v1.NodeConditionType) *v1.NodeCondition {
+	if node == nil {
+		return nil
+	}
 	for _, c := range node.Status.Conditions {
 		if c.Type == conditionType {
 			return &c
