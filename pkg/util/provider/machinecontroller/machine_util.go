@@ -780,7 +780,7 @@ func (c *controller) machineCreateErrorHandler(ctx context.Context, machine *v1a
 	}
 	if machineCurrentStatus.Phase == v1alpha1.MachineFailed {
 		var node *v1.Node
-		if nodeName := c.getBackingNodeName(machine); nodeName != "" && c.nodeLister != nil {
+		if nodeName := c.getBackingNodeName(machine); nodeName != "" {
 			if n, getErr := c.nodeLister.Get(nodeName); getErr != nil {
 				klog.V(3).Infof("node %q not found. Err: %v", nodeName, getErr)
 			} else {

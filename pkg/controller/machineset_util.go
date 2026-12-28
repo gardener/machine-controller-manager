@@ -227,9 +227,6 @@ func (c *controller) isAutoPreservationCandidate(machine *v1alpha1.Machine) bool
 				return false
 			}
 		}
-	} else if _, ok := machine.Annotations[machineutils.LastAppliedNodePreserveValueAnnotationKey]; ok {
-		// no backing node is available (nil lister or empty node name); honour the last-applied node preserve value if present
-		return false
 	}
 
 	if _, ok := machine.Annotations[machineutils.PreserveMachineAnnotationKey]; !ok {
