@@ -780,14 +780,14 @@ func (c *controller) machineCreateErrorHandler(ctx context.Context, machine *v1a
 	}
 	if machineCurrentStatus.Phase == v1alpha1.MachineFailed {
 		var node *v1.Node
-		var gerr error
-		if c.nodeLister != nil {
-			node, gerr = c.nodeLister.Get(machine.Labels[v1alpha1.NodeLabelKey])
-			if gerr != nil {
-				klog.V(3).Infof("node %q not found.", machine.Labels[v1alpha1.NodeLabelKey])
+		if nodeName := c.getBackingNodeName(machine); nodeName != "" && c.nodeLister != nil {
+			if n, getErr := c.nodeLister.Get(nodeName); getErr != nil {
+				klog.V(3).Infof("node %q not found. Err: %v", nodeName, getErr)
+			} else {
+				node = n
 			}
 		}
-		c.setPreserveExpiryTimeOnFailure(machine, node, &machineCurrentStatus)
+		c.setPreserveExpiryTimeForWhenFailed(machine, node, &machineCurrentStatus)
 	}
 
 	klog.V(2).Infof("Machine creation failed for %q, cloud provider error: %v", machine.Name, err)
@@ -1139,7 +1139,7 @@ func (c *controller) reconcileMachineHealth(ctx context.Context, machine *v1alph
 					PreserveExpiryTime: machine.Status.CurrentStatus.PreserveExpiryTime,
 				}
 				// check if preservation is needed for the failed machine
-				c.setPreserveExpiryTimeOnFailure(machine, node, &clone.Status.CurrentStatus)
+				c.setPreserveExpiryTimeForWhenFailed(machine, node, &clone.Status.CurrentStatus)
 				cloneDirty = true
 				if machineClass != nil {
 					metrics.IncrementNumFailedToJoin(machine, machineClass)
@@ -2154,14 +2154,15 @@ func (c *controller) getEffectiveMachinePreserveTimeout(machine *v1alpha1.Machin
 	return effectivePreserveTimeout
 }
 
-// setPreserveExpiryTimeOnFailure sets PreserveExpiryTime on status to (now + the effective preserve timeout) when the
-// machine's effective preserve annotation is "when-failed" and no expiry is set yet. It is called
+// setPreserveExpiryTimeForWhenFailed sets PreserveExpiryTime on status to (now + the effective preserve timeout) when the
+// machine's effective preserve annotation is "when-failed" and no expiry is set yet. It is typically called
 // when a machine transitions to the Failed state.
-func (c *controller) setPreserveExpiryTimeOnFailure(machine *v1alpha1.Machine, node *v1.Node, status *v1alpha1.CurrentStatus) {
+func (c *controller) setPreserveExpiryTimeForWhenFailed(machine *v1alpha1.Machine, node *v1.Node, status *v1alpha1.CurrentStatus) {
 	if status.PreserveExpiryTime != nil {
 		return
 	}
-	if val, shouldHandlePreservation := machineutils.DeterminePreservationAction(machine, node); shouldHandlePreservation && val == machineutils.PreserveMachineAnnotationValueWhenFailed {
+	val, shouldHandlePreservation := machineutils.DeterminePreservationAction(machine, node)
+	if shouldHandlePreservation && val == machineutils.PreserveMachineAnnotationValueWhenFailed {
 		status.PreserveExpiryTime = &metav1.Time{Time: metav1.Now().Add(c.getEffectiveMachinePreserveTimeout(machine).Duration)}
 	}
 }
@@ -2244,7 +2245,7 @@ func (c *controller) updateMachineToFailedState(ctx context.Context, description
 	}
 
 	// check if preservation is needed for the failed machine
-	c.setPreserveExpiryTimeOnFailure(machine, node, &clone.Status.CurrentStatus)
+	c.setPreserveExpiryTimeForWhenFailed(machine, node, &clone.Status.CurrentStatus)
 
 	_, err = c.controlMachineClient.Machines(clone.Namespace).UpdateStatus(ctx, clone, metav1.UpdateOptions{})
 	updated := false

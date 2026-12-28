@@ -105,7 +105,7 @@ annotation key: `node.machine.sapcloud.io/preserve`
 ### ⚠️ Preservation Annotation semantics:
 
 Both node and machine objects can be annotated for preservation.
-Whenever a backing node exists and carries a (valid) preserve annotation, the node is the source of truth: its value drives preservation and the machine's own preserve annotation is removed (since the node's value is the one honoured). If both the machine and node are annotated, the node's value wins and the machine's annotation is deleted. The annotation is not written onto the node by MCM.
+Whenever a backing node exists and carries a (valid) preserve annotation, the node is the source of truth: its value drives preservation and the machine's own preserve annotation is removed (since the node's value is the one honoured). If both the machine and node are annotated, the node's value wins and the machine's annotation is deleted.
 If there is no backing node (or the node is not annotated), the machine's own preserve annotation drives preservation.
 To prevent confusion and unintended behaviour, it is recommended to use preservation by annotating the node object, if it exists and can be accessed.
 
@@ -126,7 +126,7 @@ As with all preservation annotations, if a backing node carries the `false` valu
 To prevent a `Failed` machine from being auto-preserved the node/machine object must be annotated with `node.machine.sapcloud.io/preserve=false`. If a currently preserved machine is annotated with `false`, the preservation will be stopped.
 Here too, the preservation annotation semantics from above applies - if both machine and node are annotated, the node's annotation value is honoured and the machine's annotation is deleted.
 
-The `false` annotation must stay in place to keep suppressing auto-preservation. If it is later deleted, MCM will again auto-preserve the machine if it is in `Failed` phase and the `AutoPreserveFailedMachineMax` limit is not reached. (Deleting a non-`false` preserve annotation, by contrast, is a no-op and does not stop an ongoing preservation.)
+The `false` annotation must stay in place to prevent auto-preservation. If it is later deleted, MCM will again auto-preserve the machine if it is in `Failed` phase and the `AutoPreserveFailedMachineMax` limit is not reached. (Deleting a non-`false` preserve annotation, by contrast, is a no-op and does not stop an ongoing preservation.)
 
 >Note: If the machine/node is annotated with `node.machine.sapcloud.io/preserve=<invalid-value>`, this would end up preventing the machine from being `auto-preserved`.
 

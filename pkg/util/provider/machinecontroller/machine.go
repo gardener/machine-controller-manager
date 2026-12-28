@@ -693,14 +693,14 @@ func (c *controller) initializeMachine(ctx context.Context, machine *v1alpha1.Ma
 		if machineCurrentStatus.Phase == v1alpha1.MachineFailed {
 			// check if preservation is needed for the failed machine
 			var node *corev1.Node
-			var gerr error
-			if c.nodeLister != nil {
-				node, gerr = c.nodeLister.Get(machine.Labels[v1alpha1.NodeLabelKey])
-				if gerr != nil {
-					klog.V(3).Infof("node %q not found.", machine.Labels[v1alpha1.NodeLabelKey])
+			if nodeName := c.getBackingNodeName(machine); nodeName != "" && c.nodeLister != nil {
+				if n, getErr := c.nodeLister.Get(nodeName); getErr != nil {
+					klog.V(3).Infof("node %q not found. Err: %v", nodeName, getErr)
+				} else {
+					node = n
 				}
 			}
-			c.setPreserveExpiryTimeOnFailure(machine, node, &machineCurrentStatus)
+			c.setPreserveExpiryTimeForWhenFailed(machine, node, &machineCurrentStatus)
 		}
 
 		updateRetryPeriod, updateErr := c.machineStatusUpdate(
@@ -844,11 +844,11 @@ func (c *controller) isCreationProcessing(machine *v1alpha1.Machine) bool {
 // manageMachinePreservation manages machine preservation based on the preserve annotation values on the node and machine objects.
 func (c *controller) manageMachinePreservation(ctx context.Context, machine *v1alpha1.Machine) (clone *v1alpha1.Machine, err error) {
 	var node *corev1.Node
-	if c.nodeLister != nil {
-		if n, lookupErr := c.nodeLister.Get(machine.Labels[v1alpha1.NodeLabelKey]); lookupErr == nil {
+	if nodeName := c.getBackingNodeName(machine); nodeName != "" && c.nodeLister != nil {
+		if n, lookupErr := c.nodeLister.Get(nodeName); lookupErr == nil {
 			node = n.DeepCopy()
 		} else {
-			klog.V(3).Infof("node %q not found. Will check the machine %q for annotation:%q", machine.Labels[v1alpha1.NodeLabelKey], machine.Name, machineutils.PreserveMachineAnnotationKey)
+			klog.V(3).Infof("node %q not found. Will check the machine %q for annotation:%q", nodeName, machine.Name, machineutils.PreserveMachineAnnotationKey)
 		}
 	}
 

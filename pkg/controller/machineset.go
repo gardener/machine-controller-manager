@@ -1010,7 +1010,7 @@ func (c *controller) stopAutoPreservationForMachines(ctx context.Context, machin
 	if len(machinesToDelete) > 0 {
 		// TODO: expect deletions for the machines being terminated
 		if err := c.terminateMachines(ctx, machinesToDelete, machineSet); err != nil {
-			klog.Errorf("failed to terminate excess preserved machines for machineset %q: %v", machineSet.Name, err)
+			klog.Errorf("failed to terminate excess auto-preserved machines for machineset %q: %v", machineSet.Name, err)
 			errs = append(errs, err)
 		}
 	}

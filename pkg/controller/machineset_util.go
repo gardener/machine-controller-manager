@@ -213,7 +213,8 @@ func (c *controller) isAutoPreservationCandidate(machine *v1alpha1.Machine) bool
 		return false
 	}
 
-	if nodeName := machine.Labels[v1alpha1.NodeLabelKey]; c.nodeLister != nil && nodeName != "" {
+	nodeName := machine.Labels[v1alpha1.NodeLabelKey]
+	if c.nodeLister != nil && nodeName != "" {
 		node, err := c.nodeLister.Get(nodeName)
 		if err == nil {
 			if _, ok := node.Annotations[machineutils.PreserveMachineAnnotationKey]; ok {
