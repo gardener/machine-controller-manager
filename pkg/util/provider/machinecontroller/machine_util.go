@@ -1585,7 +1585,19 @@ func (c *controller) drainNode(ctx context.Context, deleteMachineRequest *driver
 		}
 		return machineutils.ShortRetry, err
 	}
-	for _, condition := range machine.Status.Conditions {
+	conditions := machine.Status.Conditions
+	// Read conditions from the live node when available, because reconcileMachineHealth
+	// stops updating machine.Status.Conditions once deletion begins.
+	node, nodeErr := c.nodeLister.Get(nodeName)
+	if nodeErr == nil {
+		conditions = node.Status.Conditions
+	} else if apierrors.IsNotFound(nodeErr) {
+		klog.Warningf("(drainNode) Node %q for machine %q doesn't exist. Skipping drain.", nodeName, machine.Name)
+	} else {
+		klog.Warningf("(drainNode) Failed to get node %q for machine %q: %v. Falling back to machine status conditions.", nodeName, machine.Name, nodeErr)
+	}
+
+	for _, condition := range conditions {
 		if condition.Type == v1.NodeReady {
 			nodeReadyCondition = condition
 		} else if condition.Type == ReadonlyFilesystem {
@@ -1593,11 +1605,8 @@ func (c *controller) drainNode(ctx context.Context, deleteMachineRequest *driver
 		}
 	}
 
-	// verify and log node object's existence
-	if _, err := c.nodeLister.Get(nodeName); err == nil {
+	if nodeErr == nil {
 		klog.V(3).Infof("(drainNode) For node %q, machine %q, nodeReadyCondition: %s, readOnlyFileSystemCondition: %s", nodeName, machine.Name, nodeReadyCondition, readOnlyFileSystemCondition)
-	} else if apierrors.IsNotFound(err) {
-		klog.Warningf("(drainNode) Node %q for machine %q doesn't exist. Skipping drain.", nodeName, machine.Name)
 	}
 
 	if !isConditionEmpty(nodeReadyCondition) && (nodeReadyCondition.Status != v1.ConditionTrue) && (time.Since(nodeReadyCondition.LastTransitionTime.Time) > nodeNotReadyDuration) {
