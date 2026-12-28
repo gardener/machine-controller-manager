@@ -2562,7 +2562,7 @@ var _ = Describe("machineset", func() {
 			Expect(updated.DeletionTimestamp).To(BeNil())
 		})
 
-		It("should return machines unchanged when there are no auto-preserved machines", func() {
+		It("should unpreserve and terminate the single candidate machine, returning no retained machines", func() {
 			stop := make(chan struct{})
 			defer close(stop)
 
@@ -2573,10 +2573,10 @@ var _ = Describe("machineset", func() {
 
 			result, err := c.stopAutoPreservationForMachines(context.TODO(), makeMachineSet(), []*machinev1.Machine{m}, 1)
 			Expect(err).To(BeNil())
-			Expect(result).To(HaveLen(1))
-			updated, _ := c.controlMachineClient.Machines(testNamespace).Get(context.TODO(), m.Name, metav1.GetOptions{})
-			Expect(updated.Annotations[machineutils.PreserveMachineAnnotationKey]).To(BeEmpty())
-			Expect(updated.DeletionTimestamp).To(BeNil())
+			// the machine was unpreserved and terminated, so it is not returned
+			Expect(result).To(BeEmpty())
+			_, getErr := c.controlMachineClient.Machines(testNamespace).Get(context.TODO(), m.Name, metav1.GetOptions{})
+			Expect(k8sError.IsNotFound(getErr)).To(BeTrue())
 		})
 
 		It("should remove annotation and trigger deletion for all auto-preserved machines when numToStop >= count", func() {
@@ -2591,7 +2591,8 @@ var _ = Describe("machineset", func() {
 
 			result, err := c.stopAutoPreservationForMachines(context.TODO(), makeMachineSet(), []*machinev1.Machine{m1, m2}, 2)
 			Expect(err).To(BeNil())
-			Expect(result).To(HaveLen(2))
+			// both machines were terminated, so none are returned
+			Expect(result).To(BeEmpty())
 			for _, name := range []string{m1.Name, m2.Name} {
 				_, getErr := c.controlMachineClient.Machines(testNamespace).Get(context.TODO(), name, metav1.GetOptions{})
 				Expect(k8sError.IsNotFound(getErr)).To(BeTrue())
@@ -2613,7 +2614,9 @@ var _ = Describe("machineset", func() {
 
 			result, err := c.stopAutoPreservationForMachines(context.TODO(), makeMachineSet(), []*machinev1.Machine{machineEarly, machineLate}, 1)
 			Expect(err).To(BeNil())
-			Expect(result).To(HaveLen(2))
+			// only the still-preserved late machine is retained; the early one was terminated
+			Expect(result).To(HaveLen(1))
+			Expect(result[0].Name).To(Equal(machineLate.Name))
 
 			_, earlyGetErr := c.controlMachineClient.Machines(testNamespace).Get(context.TODO(), machineEarly.Name, metav1.GetOptions{})
 			Expect(k8sError.IsNotFound(earlyGetErr)).To(BeTrue())

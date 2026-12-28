@@ -4836,6 +4836,99 @@ var _ = Describe("machine", func() {
 		)
 	})
 
+	Describe("#updatePreserveAnnotationOnMachine", func() {
+		type setup struct {
+			machineAnnotations map[string]string
+		}
+		type expect struct {
+			lastAppliedNodeValue   string
+			preserveAnnotationGone bool
+			err                    error
+		}
+		type testCase struct {
+			setup     setup
+			nodeValue string
+			expect    expect
+		}
+
+		DescribeTable("updatePreserveAnnotationOnMachine scenarios",
+			func(tc testCase) {
+				stop := make(chan struct{})
+				defer close(stop)
+
+				machine := &v1alpha1.Machine{
+					ObjectMeta: metav1.ObjectMeta{
+						Namespace:       testNamespace,
+						Name:            "m1",
+						ResourceVersion: "1",
+						Annotations:     tc.setup.machineAnnotations,
+					},
+				}
+
+				c, trackers := createController(stop, testNamespace, []runtime.Object{machine}, nil, nil, nil, false)
+				defer trackers.Stop()
+				waitForCacheSync(stop, c)
+
+				_, err := c.updatePreserveAnnotationOnMachine(context.TODO(), tc.nodeValue, machine)
+				if tc.expect.err != nil {
+					Expect(err).To(HaveOccurred())
+				} else {
+					Expect(err).ToNot(HaveOccurred())
+					updated, getErr := c.controlMachineClient.Machines(testNamespace).Get(context.TODO(), machine.Name, metav1.GetOptions{})
+					Expect(getErr).ToNot(HaveOccurred())
+					Expect(updated.Annotations[machineutils.LastAppliedNodePreserveValueAnnotationKey]).To(Equal(tc.expect.lastAppliedNodeValue))
+					_, hasPreserve := updated.Annotations[machineutils.PreserveMachineAnnotationKey]
+					Expect(hasPreserve).To(Equal(!tc.expect.preserveAnnotationGone))
+				}
+			},
+			Entry("machine has no annotations and nodeValue='now': should set last-applied='now' and leave no preserve annotation", testCase{
+				setup:     setup{machineAnnotations: nil},
+				nodeValue: machineutils.PreserveMachineAnnotationValueNow,
+				expect: expect{
+					lastAppliedNodeValue:   machineutils.PreserveMachineAnnotationValueNow,
+					preserveAnnotationGone: true,
+				},
+			}),
+			Entry("machine has preserve='now' and nodeValue='now': should clear preserve annotation and set last-applied='now'", testCase{
+				setup: setup{
+					machineAnnotations: map[string]string{
+						machineutils.PreserveMachineAnnotationKey: machineutils.PreserveMachineAnnotationValueNow,
+					},
+				},
+				nodeValue: machineutils.PreserveMachineAnnotationValueNow,
+				expect: expect{
+					lastAppliedNodeValue:   machineutils.PreserveMachineAnnotationValueNow,
+					preserveAnnotationGone: true,
+				},
+			}),
+			Entry("machine has preserve='now' and last-applied='now' and nodeValue='': should clear preserve annotation and set last-applied=''", testCase{
+				setup: setup{
+					machineAnnotations: map[string]string{
+						machineutils.PreserveMachineAnnotationKey:              machineutils.PreserveMachineAnnotationValueNow,
+						machineutils.LastAppliedNodePreserveValueAnnotationKey: machineutils.PreserveMachineAnnotationValueNow,
+					},
+				},
+				nodeValue: "",
+				expect: expect{
+					lastAppliedNodeValue:   "",
+					preserveAnnotationGone: true,
+				},
+			}),
+			Entry("machine has last-applied='now' and nodeValue='when-failed': should clear preserve annotation and overwrite last-applied='when-failed'", testCase{
+				setup: setup{
+					machineAnnotations: map[string]string{
+						machineutils.LastAppliedNodePreserveValueAnnotationKey: machineutils.PreserveMachineAnnotationValueNow,
+					},
+				},
+				nodeValue: machineutils.PreserveMachineAnnotationValueWhenFailed,
+				expect: expect{
+					lastAppliedNodeValue:   machineutils.PreserveMachineAnnotationValueWhenFailed,
+					preserveAnnotationGone: true,
+				},
+			}),
+		)
+	})
+
 	// Regression test for https://github.com/gardener/machine-controller-manager/issues/1141
 	// A new Machine can get permanently stuck with empty phase when the worker retry budget is
 	// exhausted by 409 Conflict errors from addMachineFinalizers.

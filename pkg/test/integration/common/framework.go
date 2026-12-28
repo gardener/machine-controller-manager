@@ -1550,8 +1550,10 @@ func (c *IntegrationTestFramework) ControllerTests() {
 				gomega.Expect(err).To(gomega.BeNil())
 				ginkgo.DeferCleanup(func() {
 					ginkgo.By(fmt.Sprintf("remove the node.machine.sapcloud.io/preserve=when-failed annotation from the preserved node: %s", runningMachines[0].Name))
-					err = c.ControlCluster.PatchMachineAnnotations(ctx, runningMachines[0].Name, controlClusterNamespace, nil)
-					gomega.Expect(err).To(gomega.BeNil())
+					// the machine may already be gone by the time cleanup runs; a missing machine is the expected end state here
+					if err := c.ControlCluster.PatchMachineAnnotations(ctx, runningMachines[0].Name, controlClusterNamespace, nil); err != nil {
+						gomega.Expect(apierrors.IsNotFound(err)).To(gomega.BeTrue()) // if there is an error, expect it to be NotFound
+					}
 				})
 
 				// Simulate kubelet failure for the node

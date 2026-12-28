@@ -219,12 +219,16 @@ func (c *controller) isAutoPreservationCandidate(machine *v1alpha1.Machine) bool
 			if _, ok := node.Annotations[machineutils.PreserveMachineAnnotationKey]; ok {
 				return false
 			}
+			// node exists and is not annotated for preservation; fall through to the machine's own annotations
 		} else {
 			klog.V(3).Infof("Unable to get the node %q from lister.", nodeName)
 			if _, ok := machine.Annotations[machineutils.LastAppliedNodePreserveValueAnnotationKey]; ok {
 				return false
 			}
 		}
+	} else if _, ok := machine.Annotations[machineutils.LastAppliedNodePreserveValueAnnotationKey]; ok {
+		// no backing node is available (nil lister or empty node name); honour the last-applied node preserve value if present
+		return false
 	}
 
 	if _, ok := machine.Annotations[machineutils.PreserveMachineAnnotationKey]; !ok {

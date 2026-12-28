@@ -109,7 +109,7 @@ Whenever a backing node exists and carries a (valid) preserve annotation, the no
 If there is no backing node (or the node is not annotated), the machine's own preserve annotation drives preservation.
 To prevent confusion and unintended behaviour, it is recommended to use preservation by annotating the node object, if it exists and can be accessed.
 
-Removing the preserve annotation is a **no-op**: it does not stop an ongoing preservation. To stop preservation, the machine/node must be annotated with `node.machine.sapcloud.io/preserve=false`.
+**To stop preservation, the machine/node must be annotated with `node.machine.sapcloud.io/preserve=false`.**
 
 When a machine/node is annotated with `false`, the annotation persists until manually removed, and the machine is not auto-preserved while it is present. Once removed, a Failed machine becomes eligible for auto-preservation again, subject to the AutoPreserveFailedMachineMax limit.
 

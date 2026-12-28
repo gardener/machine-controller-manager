@@ -855,6 +855,7 @@ func (c *controller) manageMachinePreservation(ctx context.Context, machine *v1a
 	preserveAnnotationValue, shouldHandlePreservation := machineutils.DeterminePreservationAction(machine, node)
 	failed := machineutils.IsFailed(machine)
 	expired := machineutils.IsPreserveExpiryTimeSetAndExpired(machine)
+	skipNodeAnnotationSync := failed && expired
 
 	if !shouldHandlePreservation {
 		// a non-Failed machine with no/invalid annotation whose preservation expired must still be stopped
@@ -874,6 +875,7 @@ func (c *controller) manageMachinePreservation(ctx context.Context, machine *v1a
 	// preservation must be stopped
 	case "", machineutils.PreserveMachineAnnotationValueFalse:
 		clone, node, err = c.stopPreservationIfActive(ctx, clone, node, false)
+		skipNodeAnnotationSync = false
 	case machineutils.PreserveMachineAnnotationValueWhenFailed:
 		if !failed {
 			clone, node, err = c.stopPreservationIfActive(ctx, clone, node, false)
@@ -896,10 +898,11 @@ func (c *controller) manageMachinePreservation(ctx context.Context, machine *v1a
 	if err != nil {
 		return
 	}
-	if node != nil {
-		clone, err = c.updatePreserveAnnotationOnMachine(ctx, node.Annotations[machineutils.PreserveMachineAnnotationKey], clone)
+	// Skip syncing the node's preserve value onto the machine if node is nil or when the machine was left for the machineSet to terminate
+	if node == nil || skipNodeAnnotationSync {
+		return
 	}
-	return
+	return c.updatePreserveAnnotationOnMachine(ctx, node.Annotations[machineutils.PreserveMachineAnnotationKey], clone)
 }
 
 // updatePreserveAnnotationOnMachine clears the machine's PreserveMachineAnnotationKey and sets

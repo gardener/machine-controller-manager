@@ -985,10 +985,12 @@ func (c *controller) stopAutoPreservationForMachines(ctx context.Context, machin
 	var (
 		errs             []error
 		machinesToDelete []*v1alpha1.Machine
+		retainedMachines []*v1alpha1.Machine
 	)
-	for index, machine := range autoPreservedMachines {
+	for _, machine := range autoPreservedMachines {
 		if numToStop == 0 {
-			break
+			retainedMachines = append(retainedMachines, machine)
+			continue
 		}
 		klog.V(2).Infof("Removing auto-preservation annotation from machine %q as AutoPreserveFailedMachineMax is breached", machine.Name)
 		updatedMachine, err := machineutils.PatchMachine(ctx, c.controlMachineClient.Machines(machine.Namespace), machine, func(m *v1alpha1.Machine) error {
@@ -998,9 +1000,9 @@ func (c *controller) stopAutoPreservationForMachines(ctx context.Context, machin
 		if err != nil {
 			klog.Errorf("unable to remove %q=%q annotation from machine %q: %v.", machineutils.PreserveMachineAnnotationKey, machineutils.PreserveMachineAnnotationValueAutoPreserved, machine.Name, err)
 			errs = append(errs, err)
+			retainedMachines = append(retainedMachines, machine)
 			continue
 		}
-		autoPreservedMachines[index] = updatedMachine
 		machinesToDelete = append(machinesToDelete, updatedMachine)
 		numToStop--
 	}
@@ -1013,5 +1015,6 @@ func (c *controller) stopAutoPreservationForMachines(ctx context.Context, machin
 		}
 	}
 
-	return autoPreservedMachines, utilerrors.NewAggregate(errs)
+	// Only the machines that were not submitted for deletion are returned
+	return retainedMachines, utilerrors.NewAggregate(errs)
 }
