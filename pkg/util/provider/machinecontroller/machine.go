@@ -14,7 +14,6 @@ import (
 	"time"
 
 	annotationsutils "github.com/gardener/machine-controller-manager/pkg/util/annotations"
-	"github.com/gardener/machine-controller-manager/pkg/util/nodeops"
 	"github.com/gardener/machine-controller-manager/pkg/util/provider/metrics"
 	corev1 "k8s.io/api/core/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
@@ -691,21 +690,16 @@ func (c *controller) initializeMachine(ctx context.Context, machine *v1alpha1.Ma
 			LastUpdateTime:     lastUpdateTime,
 			PreserveExpiryTime: machine.Status.CurrentStatus.PreserveExpiryTime,
 		}
-		if machineCurrentStatus.Phase == v1alpha1.MachineFailed {
+		if machineCurrentStatus.Phase == v1alpha1.MachineFailed && machineCurrentStatus.PreserveExpiryTime == nil {
 			// check if preservation is needed for the failed machine
 			var node *corev1.Node
-			var gerr error
-			if c.nodeLister != nil {
-				node, gerr = c.nodeLister.Get(machine.Labels[v1alpha1.NodeLabelKey])
-				if gerr != nil {
-					klog.V(3).Infof("node %q not found.", machine.Labels[v1alpha1.NodeLabelKey])
+			if nodeName := c.getBackingNodeName(machine); nodeName != "" {
+				var getErr error
+				if node, getErr = c.nodeLister.Get(nodeName); getErr != nil {
+					klog.V(3).Infof("node %q not found. Err: %v", nodeName, getErr)
 				}
 			}
-			if val, shouldHandlePreservation := machineutils.DeterminePreservationAction(machine, node); shouldHandlePreservation && val == machineutils.PreserveMachineAnnotationValueWhenFailed {
-				if machineCurrentStatus.PreserveExpiryTime == nil {
-					machineCurrentStatus.PreserveExpiryTime = &metav1.Time{Time: metav1.Now().Add(c.getEffectiveMachinePreserveTimeout(machine).Duration)}
-				}
-			}
+			c.setPreserveExpiryTimeForWhenFailed(machine, node, &machineCurrentStatus)
 		}
 
 		updateRetryPeriod, updateErr := c.machineStatusUpdate(
@@ -848,76 +842,60 @@ func (c *controller) isCreationProcessing(machine *v1alpha1.Machine) bool {
 
 // manageMachinePreservation manages machine preservation based on the preserve annotation values on the node and machine objects.
 func (c *controller) manageMachinePreservation(ctx context.Context, machine *v1alpha1.Machine) (clone *v1alpha1.Machine, err error) {
+	clone = machine.DeepCopy()
+
+	failed := machineutils.IsFailed(machine)
+	expired := machineutils.IsPreserveExpiryTimeSetAndExpired(machine)
+	// A Failed machine whose preservation has expired is skipped, leaving it for the machineSet controller to terminate.
+	if failed && expired {
+		return
+	}
+
 	var node *corev1.Node
-	if c.nodeLister != nil {
-		var n *corev1.Node
-		n, err = c.nodeLister.Get(machine.Labels[v1alpha1.NodeLabelKey])
-		if err == nil {
+	if nodeName := c.getBackingNodeName(machine); nodeName != "" {
+		if n, lookupErr := c.nodeLister.Get(nodeName); lookupErr == nil {
 			node = n.DeepCopy()
 		} else {
-			klog.V(3).Infof("node %q not found. Will check the machine %q for annotation:%q", machine.Labels[v1alpha1.NodeLabelKey], machine.Name, machineutils.PreserveMachineAnnotationKey)
+			klog.V(3).Infof("node %q not found. Will check the machine %q for annotation:%q", nodeName, machine.Name, machineutils.PreserveMachineAnnotationKey)
 		}
 	}
 
 	preserveAnnotationValue, shouldHandlePreservation := machineutils.DeterminePreservationAction(machine, node)
 	if !shouldHandlePreservation {
-		// We clear the error here to prevent preservation logic from interfering with non-preservation-bound machines.
-		clone = machine
-		err = nil
+		if expired {
+			clone, _, err = c.stopPreservationIfActive(ctx, clone, node, true)
+		}
 		return
 	}
 
-	clone = machine.DeepCopy()
 	switch preserveAnnotationValue {
 	// preserveAnnotationValue == "" implies the preservation annotation was deleted to indicate that
 	// preservation must be stopped
 	case "", machineutils.PreserveMachineAnnotationValueFalse:
 		clone, node, err = c.stopPreservationIfActive(ctx, clone, node, false)
-	case machineutils.PreserveMachineAnnotationValueWhenFailed:
-		// on timing out, remove preserve annotation to prevent incorrect re-preservation
-		if machineutils.IsPreserveExpiryTimeSetAndExpired(clone) {
-			clone, node, err = c.stopPreservationIfActive(ctx, clone, node, true)
-		} else if !machineutils.IsFailed(clone) {
-			clone, node, err = c.stopPreservationIfActive(ctx, clone, node, false)
-		} else {
+	case machineutils.PreserveMachineAnnotationValueAutoPreserved:
+		if failed {
 			clone, node, err = c.preserveMachine(ctx, clone, node, preserveAnnotationValue)
+		} else {
+			clone, node, err = c.stopPreservationIfActive(ctx, clone, node, true)
+		}
+	case machineutils.PreserveMachineAnnotationValueWhenFailed:
+		if failed {
+			clone, node, err = c.preserveMachine(ctx, clone, node, preserveAnnotationValue)
+		} else {
+			clone, node, err = c.stopPreservationIfActive(ctx, clone, node, false)
 		}
 	case machineutils.PreserveMachineAnnotationValueNow:
-		if machineutils.IsPreserveExpiryTimeSetAndExpired(clone) {
-			// on timing out, remove preserve annotation to prevent incorrect re-preservation
-			clone, node, err = c.stopPreservationIfActive(ctx, clone, node, true)
-		} else {
+		if !expired {
 			clone, node, err = c.preserveMachine(ctx, clone, node, preserveAnnotationValue)
-			if err != nil {
-				return
-			}
-			if node != nil && clone.Status.CurrentStatus.PreserveExpiryTime != nil && clone.Status.CurrentStatus.Phase == v1alpha1.MachineRunning {
-				err = nodeops.RemoveTaintOffNode(ctx, c.targetCoreClient, node.Name, node, &corev1.Taint{
-					Key:    machineutils.NodePreservedTaintKey,
-					Effect: corev1.TaintEffectNoSchedule,
-				})
-				if err != nil {
-					return
-				}
-			}
-		}
-	case machineutils.PreserveMachineAnnotationValueAutoPreserved:
-		if !machineutils.IsFailed(clone) || machineutils.IsPreserveExpiryTimeSetAndExpired(clone) {
-			// To prevent incorrect re-preservation of a recovered, previously auto-preserved machine on future failures
-			// (since the autoPreserveFailedMachineCount maintained by the machineSetController, may have changed),
-			// in addition to stopping preservation, we also remove the preservation annotation on the machine.
-			clone, node, err = c.stopPreservationIfActive(ctx, clone, node, true)
 		} else {
-			clone, node, err = c.preserveMachine(ctx, clone, node, preserveAnnotationValue)
+			clone, node, err = c.stopPreservationIfActive(ctx, clone, node, true)
 		}
 	}
-	if err != nil {
+	if err != nil || node == nil {
 		return
 	}
-	if node != nil {
-		clone, err = c.updatePreserveAnnotationOnMachine(ctx, node.Annotations[machineutils.PreserveMachineAnnotationKey], clone)
-	}
-	return
+	return c.updatePreserveAnnotationOnMachine(ctx, node.Annotations[machineutils.PreserveMachineAnnotationKey], clone)
 }
 
 // updatePreserveAnnotationOnMachine clears the machine's PreserveMachineAnnotationKey and sets

@@ -213,14 +213,16 @@ func (c *controller) isAutoPreservationCandidate(machine *v1alpha1.Machine) bool
 		return false
 	}
 
-	if c.nodeLister != nil {
-		node, err := c.nodeLister.Get(machine.Labels[v1alpha1.NodeLabelKey])
+	nodeName := machine.Labels[v1alpha1.NodeLabelKey]
+	if c.nodeLister != nil && nodeName != "" {
+		node, err := c.nodeLister.Get(nodeName)
 		if err == nil {
 			if _, ok := node.Annotations[machineutils.PreserveMachineAnnotationKey]; ok {
 				return false
 			}
+			// node exists and is not annotated for preservation; fall through to the machine's own annotations
 		} else {
-			klog.V(3).Infof("Unable to get the node %q from lister.", machine.Labels[v1alpha1.NodeLabelKey])
+			klog.V(3).Infof("Unable to get the node %q from lister.", nodeName)
 			if _, ok := machine.Annotations[machineutils.LastAppliedNodePreserveValueAnnotationKey]; ok {
 				return false
 			}
