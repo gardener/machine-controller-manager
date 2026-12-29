@@ -87,6 +87,11 @@ func (d *FakeDriver) InitializeMachine(_ context.Context, _ *InitializeMachineRe
 	}, d.Err
 }
 
+// UpdateMachine makes a call to the driver to update the VM.
+func (d *FakeDriver) UpdateMachine(_ context.Context, _ *UpdateMachineRequest) error {
+	return status.Error(codes.Unimplemented, "FakeDriver does not support UpdateMachine")
+}
+
 // DeleteMachine make a call to the driver to delete the machine.
 func (d *FakeDriver) DeleteMachine(_ context.Context, deleteMachineRequest *DeleteMachineRequest) (*DeleteMachineResponse, error) {
 	d.VMExists = false

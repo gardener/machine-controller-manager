@@ -187,3 +187,8 @@ func (d *DriverImpl) GetVolumeIDs(_ context.Context, _ *driver.GetVolumeIDsReque
 	)
 	return
 }
+
+// UpdateMachine handles a machine update request. Currently, un-implemented.
+func (d *DriverImpl) UpdateMachine(_ context.Context, _ *driver.UpdateMachineRequest) error {
+	return status.Error(codes.Unimplemented, "simulation provider does not implement UpdateMachine")
+}
