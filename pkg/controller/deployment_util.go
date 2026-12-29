@@ -1076,6 +1076,13 @@ func IsInPlaceUpdate(deployment *v1alpha1.MachineDeployment) bool {
 	return deployment.Spec.Strategy.Type == v1alpha1.InPlaceUpdateMachineDeploymentStrategyType
 }
 
+// nodeInPlaceUpdateSucceeded reports whether the node carries the InPlaceUpdate condition with
+// reason UpdateSuccessful.
+func nodeInPlaceUpdateSucceeded(node *v1.Node) bool {
+	cond := nodeops.GetCondition(node, v1alpha1.NodeInPlaceUpdate)
+	return cond != nil && cond.Reason == v1alpha1.UpdateSuccessful
+}
+
 // MachineDeploymentComplete considers a deployment to be complete once all of its desired replicas
 // are updated and available, and no old machines are running.
 func MachineDeploymentComplete(deployment *v1alpha1.MachineDeployment, newStatus *v1alpha1.MachineDeploymentStatus) bool {

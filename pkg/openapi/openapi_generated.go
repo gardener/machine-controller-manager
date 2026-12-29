@@ -1601,7 +1601,7 @@ func schema_pkg_apis_machine_v1alpha1_MachineStatus(ref common.ReferenceCallback
 					},
 					"conditions": {
 						SchemaProps: spec.SchemaProps{
-							Description: "Conditions of this machine, same as node",
+							Description: "Conditions on this machine",
 							Type:        []string{"array"},
 							Items: &spec.SchemaOrArray{
 								Schema: &spec.Schema{

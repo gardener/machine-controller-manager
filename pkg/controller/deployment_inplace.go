@@ -183,10 +183,11 @@ func (c *controller) syncMachineSets(ctx context.Context, oldMachineSets []*v1al
 			return fmt.Errorf("node label not found for machine %s: %w", newMachine.Name, err)
 		}
 
-		node, err := c.nodeLister.Get(nodeName)
+		n, err := c.nodeLister.Get(nodeName)
 		if err != nil {
 			return fmt.Errorf("failed to get node %s: %w", nodeName, err)
 		}
+		node := n.DeepCopy()
 
 		cond := nodeops.GetCondition(node, v1alpha1.NodeInPlaceUpdate)
 		if isUpdateNotSuccessful(cond, node.Labels) {

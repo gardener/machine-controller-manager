@@ -264,9 +264,7 @@ spec:
                   type: object
                 type: array
               conditions:
-                description: |-
-                  Conditions are machine-specific conditions (for example MachineJoined and
-                  InstanceDeletionSuspended).
+                description: Conditions on this machine
                 items:
                   description: NodeCondition contains condition information for a
                     node.

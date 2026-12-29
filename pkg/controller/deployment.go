@@ -48,7 +48,6 @@ import (
 	"github.com/gardener/machine-controller-manager/pkg/apis/machine/v1alpha1"
 	"github.com/gardener/machine-controller-manager/pkg/apis/machine/validation"
 	"github.com/gardener/machine-controller-manager/pkg/util/annotations"
-	"github.com/gardener/machine-controller-manager/pkg/util/nodeops"
 	"github.com/gardener/machine-controller-manager/pkg/util/provider/machineutils"
 )
 
@@ -260,13 +259,6 @@ func (c *controller) updateNodeToMachineDeployment(old, cur any) {
 			c.enqueueMachineDeployment(d)
 		}
 	}
-}
-
-// nodeInPlaceUpdateSucceeded reports whether the node carries the InPlaceUpdate condition with
-// reason UpdateSuccessful.
-func nodeInPlaceUpdateSucceeded(node *v1.Node) bool {
-	cond := nodeops.GetCondition(node, v1alpha1.NodeInPlaceUpdate)
-	return cond != nil && cond.Reason == v1alpha1.UpdateSuccessful
 }
 
 // deleteMachine will enqueue a Recreate Deployment once all of its Machines have stopped running.

@@ -885,12 +885,12 @@ func (c *controller) reconcileMachineHealth(ctx context.Context, machine *v1alph
 		klog.Warningf("unable to get MachineClass %q for Machine %q: %v", machine.Spec.Class.Name, machine.Name, err)
 	}
 	node, err := c.nodeLister.Get(machine.Labels[v1alpha1.NodeLabelKey])
-	if err != nil && !apierrors.IsNotFound(err) {
-		// Any other types of errors while fetching node object
-		klog.Errorf("Error fetching node object for machine %q", machine.Name)
-		return machineutils.ShortRetry, err
-	}
 	if err != nil {
+		if !apierrors.IsNotFound(err) {
+			// Any other types of errors while fetching node object
+			klog.Errorf("Error fetching node object for machine %q", machine.Name)
+			return machineutils.ShortRetry, err
+		}
 		// Node object is not found
 		if machine.Status.CurrentStatus.Phase == v1alpha1.MachineRunning {
 			// Corresponding node object went missing while the machine object still reports healthy
