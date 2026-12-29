@@ -37,4 +37,11 @@ const (
 	LabelValueNodeUpdateSuccessful = "successful"
 	// LabelValueNodeUpdateFailed is the label value that indicates the update on the node has failed.
 	LabelValueNodeUpdateFailed = "failed"
+
+	// AnnotationKeyUpdateMachinePending is the annotation key set on a Machine when ownership is transferred
+	// to a new MachineSet, to signal that the UpdateMachine driver call is pending.
+	// It is removed by the machine controller after UpdateMachine completes successfully.
+	// Using an annotation (rather than the update-result label) ensures the signal persists
+	// even if the MachineDeployment controller removes the label before the machine controller reconciles.
+	AnnotationKeyUpdateMachinePending = "machine.sapcloud.io/update-machine-pending"
 )

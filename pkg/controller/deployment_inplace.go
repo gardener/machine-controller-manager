@@ -394,11 +394,15 @@ func (c *controller) transferMachinesFromOldToNewMachineSet(ctx context.Context,
 			if err != nil {
 				return addedNewReplicasCount, err
 			}
-			// update the owner reference of the machine to the new machine set, update the labels and update the machineClassName
+			// update the owner reference of the machine to the new machine set, update the labels and update the machineClassName.
+			// Also set the AnnotationKeyUpdateMachinePending annotation so the machine controller knows to call UpdateMachine.
+			// We use an annotation rather than relying on the LabelKeyNodeUpdateResult label because syncMachineSets can
+			// remove that label before the machine controller reconciles, causing UpdateMachine to be silently skipped.
 			addControllerPatch := fmt.Sprintf(
-				`{"metadata":{"ownerReferences":[{"apiVersion":"machine.sapcloud.io/v1alpha1","kind":"%s","name":"%s","uid":"%s","controller":true,"blockOwnerDeletion":true}],"labels":%s,"uid":"%s"},"spec":{"class":{"name":"%s"}}}`,
+				`{"metadata":{"ownerReferences":[{"apiVersion":"machine.sapcloud.io/v1alpha1","kind":"%s","name":"%s","uid":"%s","controller":true,"blockOwnerDeletion":true}],"labels":%s,"annotations":{%q:"true"},"uid":"%s"},"spec":{"class":{"name":"%s"}}}`,
 				v1alpha1.SchemeGroupVersion.WithKind("MachineSet").Kind,
-				newMachineSet.GetName(), newMachineSet.GetUID(), string(labelsJSONBytes), oldMachine.UID, newMachineSet.Spec.Template.Spec.Class.Name)
+				newMachineSet.GetName(), newMachineSet.GetUID(), string(labelsJSONBytes),
+				v1alpha1.AnnotationKeyUpdateMachinePending, oldMachine.UID, newMachineSet.Spec.Template.Spec.Class.Name)
 			err = c.machineControl.PatchMachine(ctx, oldMachine.Namespace, oldMachine.Name, []byte(addControllerPatch))
 			if err != nil {
 				klog.Errorf("failed to transfer the ownership of machine %s to new machine set. Err: %v", oldMachine.Name, err)

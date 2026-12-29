@@ -4933,13 +4933,14 @@ var _ = Describe("machine_util", func() {
 
 	Describe("#triggerUpdateFlow", func() {
 		type setup struct {
-			machineLabels map[string]string
-			driverErr     error
+			machineAnnotations map[string]string
+			driverErr          error
 		}
 		type expect struct {
-			retryPeriod         machineutils.RetryPeriod
-			err                 bool
-			updateMachineCalled bool
+			retryPeriod              machineutils.RetryPeriod
+			err                      bool
+			updateMachineCalled      bool
+			pendingAnnotationRemoved bool
 		}
 		type data struct {
 			setup  setup
@@ -4953,9 +4954,9 @@ var _ = Describe("machine_util", func() {
 
 				machine := &machinev1.Machine{
 					ObjectMeta: metav1.ObjectMeta{
-						Name:      "test-machine",
-						Namespace: testNamespace,
-						Labels:    data.setup.machineLabels,
+						Name:        "test-machine",
+						Namespace:   testNamespace,
+						Annotations: data.setup.machineAnnotations,
 					},
 				}
 				machineClass := &machinev1.MachineClass{
@@ -4986,42 +4987,51 @@ var _ = Describe("machine_util", func() {
 					Expect(err).NotTo(HaveOccurred())
 				}
 				Expect(updateMachineCalled).To(Equal(data.expect.updateMachineCalled))
+
+				if data.expect.pendingAnnotationRemoved {
+					updatedMachine, getErr := c.controlMachineClient.Machines(testNamespace).Get(context.TODO(), machine.Name, metav1.GetOptions{})
+					Expect(getErr).NotTo(HaveOccurred())
+					Expect(updatedMachine.Annotations).NotTo(HaveKey(machinev1.AnnotationKeyUpdateMachinePending))
+				}
 			},
-			Entry("should call UpdateMachine when Machine has update-result=successful label", &data{
+			Entry("should call UpdateMachine and remove annotation when Machine has update-machine-pending annotation", &data{
 				setup: setup{
-					machineLabels: map[string]string{
-						machinev1.LabelKeyNodeUpdateResult: machinev1.LabelValueNodeUpdateSuccessful,
+					machineAnnotations: map[string]string{
+						machinev1.AnnotationKeyUpdateMachinePending: "true",
 					},
 					driverErr: nil,
 				},
 				expect: expect{
-					retryPeriod:         machineutils.LongRetry,
-					err:                 false,
-					updateMachineCalled: true,
+					retryPeriod:              machineutils.LongRetry,
+					err:                      false,
+					updateMachineCalled:      true,
+					pendingAnnotationRemoved: true,
 				},
 			}),
-			Entry("should skip UpdateMachine when Machine has no update-result label", &data{
+			Entry("should skip UpdateMachine when Machine has no update-machine-pending annotation", &data{
 				setup: setup{
-					machineLabels: map[string]string{},
-					driverErr:     nil,
+					machineAnnotations: map[string]string{},
+					driverErr:          nil,
 				},
 				expect: expect{
-					retryPeriod:         machineutils.LongRetry,
-					err:                 false,
-					updateMachineCalled: false,
+					retryPeriod:              machineutils.LongRetry,
+					err:                      false,
+					updateMachineCalled:      false,
+					pendingAnnotationRemoved: false,
 				},
 			}),
-			Entry("should return ShortRetry on UpdateMachine error", &data{
+			Entry("should return ShortRetry and keep annotation on UpdateMachine error", &data{
 				setup: setup{
-					machineLabels: map[string]string{
-						machinev1.LabelKeyNodeUpdateResult: machinev1.LabelValueNodeUpdateSuccessful,
+					machineAnnotations: map[string]string{
+						machinev1.AnnotationKeyUpdateMachinePending: "true",
 					},
 					driverErr: fmt.Errorf("provider error"),
 				},
 				expect: expect{
-					retryPeriod:         machineutils.ShortRetry,
-					err:                 true,
-					updateMachineCalled: true,
+					retryPeriod:              machineutils.ShortRetry,
+					err:                      true,
+					updateMachineCalled:      true,
+					pendingAnnotationRemoved: false,
 				},
 			}),
 		)
