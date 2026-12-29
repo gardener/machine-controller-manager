@@ -923,9 +923,13 @@ func (c *controller) manageAutoPreservationOfFailedMachines(ctx context.Context,
 		return machines, nil
 	} else if autoPreservationCapacityRemaining < 0 { // when autoPreserveFailedMachineMax is decreased, it can be negative.
 		updatedMachines, err := c.stopAutoPreservationForMachines(ctx, machineSet, autoPreservedMachines, int(-autoPreservationCapacityRemaining))
-		return slices.Concat(remaining, autoPreservationCandidates, updatedMachines), err
+		if err != nil {
+			return nil, err
+		}
+		return slices.Concat(remaining, autoPreservationCandidates, updatedMachines), nil
 	}
 
+	// Sort auto-preservation candidates by creation timestamp in descending order (newest first)
 	sort.Slice(autoPreservationCandidates, func(i, j int) bool {
 		return autoPreservationCandidates[i].CreationTimestamp.After(autoPreservationCandidates[j].CreationTimestamp.Time)
 	})

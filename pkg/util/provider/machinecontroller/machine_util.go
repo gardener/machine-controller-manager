@@ -778,13 +778,12 @@ func (c *controller) machineCreateErrorHandler(ctx context.Context, machine *v1a
 		LastUpdateTime:     lastUpdateTime,
 		PreserveExpiryTime: machine.Status.CurrentStatus.PreserveExpiryTime,
 	}
-	if machineCurrentStatus.Phase == v1alpha1.MachineFailed {
+	if machineCurrentStatus.Phase == v1alpha1.MachineFailed && machineCurrentStatus.PreserveExpiryTime == nil {
 		var node *v1.Node
 		if nodeName := c.getBackingNodeName(machine); nodeName != "" {
-			if n, getErr := c.nodeLister.Get(nodeName); getErr != nil {
+			var getErr error
+			if node, getErr = c.nodeLister.Get(nodeName); getErr != nil {
 				klog.V(3).Infof("node %q not found. Err: %v", nodeName, getErr)
-			} else {
-				node = n
 			}
 		}
 		c.setPreserveExpiryTimeForWhenFailed(machine, node, &machineCurrentStatus)

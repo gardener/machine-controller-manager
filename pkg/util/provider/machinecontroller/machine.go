@@ -690,14 +690,13 @@ func (c *controller) initializeMachine(ctx context.Context, machine *v1alpha1.Ma
 			LastUpdateTime:     lastUpdateTime,
 			PreserveExpiryTime: machine.Status.CurrentStatus.PreserveExpiryTime,
 		}
-		if machineCurrentStatus.Phase == v1alpha1.MachineFailed {
+		if machineCurrentStatus.Phase == v1alpha1.MachineFailed && machineCurrentStatus.PreserveExpiryTime == nil {
 			// check if preservation is needed for the failed machine
 			var node *corev1.Node
 			if nodeName := c.getBackingNodeName(machine); nodeName != "" {
-				if n, getErr := c.nodeLister.Get(nodeName); getErr != nil {
+				var getErr error
+				if node, getErr = c.nodeLister.Get(nodeName); getErr != nil {
 					klog.V(3).Infof("node %q not found. Err: %v", nodeName, getErr)
-				} else {
-					node = n
 				}
 			}
 			c.setPreserveExpiryTimeForWhenFailed(machine, node, &machineCurrentStatus)
@@ -843,6 +842,15 @@ func (c *controller) isCreationProcessing(machine *v1alpha1.Machine) bool {
 
 // manageMachinePreservation manages machine preservation based on the preserve annotation values on the node and machine objects.
 func (c *controller) manageMachinePreservation(ctx context.Context, machine *v1alpha1.Machine) (clone *v1alpha1.Machine, err error) {
+	clone = machine.DeepCopy()
+
+	failed := machineutils.IsFailed(machine)
+	expired := machineutils.IsPreserveExpiryTimeSetAndExpired(machine)
+	// A Failed machine whose preservation has expired is skipped, leaving it for the machineSet controller to terminate.
+	if failed && expired {
+		return
+	}
+
 	var node *corev1.Node
 	if nodeName := c.getBackingNodeName(machine); nodeName != "" {
 		if n, lookupErr := c.nodeLister.Get(nodeName); lookupErr == nil {
@@ -853,35 +861,29 @@ func (c *controller) manageMachinePreservation(ctx context.Context, machine *v1a
 	}
 
 	preserveAnnotationValue, shouldHandlePreservation := machineutils.DeterminePreservationAction(machine, node)
-	failed := machineutils.IsFailed(machine)
-	expired := machineutils.IsPreserveExpiryTimeSetAndExpired(machine)
-
-	// A Failed machine whose preservation has expired is skipped.
-	if failed && expired {
-		clone = machine
-		return
-	}
-
 	if !shouldHandlePreservation {
 		if expired {
-			clone, _, err = c.stopPreservationIfActive(ctx, machine.DeepCopy(), node, true)
-			return
+			clone, _, err = c.stopPreservationIfActive(ctx, clone, node, true)
 		}
-		clone = machine
 		return
 	}
 
-	clone = machine.DeepCopy()
 	switch preserveAnnotationValue {
 	// preserveAnnotationValue == "" implies the preservation annotation was deleted to indicate that
 	// preservation must be stopped
 	case "", machineutils.PreserveMachineAnnotationValueFalse:
 		clone, node, err = c.stopPreservationIfActive(ctx, clone, node, false)
-	case machineutils.PreserveMachineAnnotationValueWhenFailed:
-		if !failed {
-			clone, node, err = c.stopPreservationIfActive(ctx, clone, node, false)
-		} else {
+	case machineutils.PreserveMachineAnnotationValueAutoPreserved:
+		if failed {
 			clone, node, err = c.preserveMachine(ctx, clone, node, preserveAnnotationValue)
+		} else {
+			clone, node, err = c.stopPreservationIfActive(ctx, clone, node, true)
+		}
+	case machineutils.PreserveMachineAnnotationValueWhenFailed:
+		if failed {
+			clone, node, err = c.preserveMachine(ctx, clone, node, preserveAnnotationValue)
+		} else {
+			clone, node, err = c.stopPreservationIfActive(ctx, clone, node, false)
 		}
 	case machineutils.PreserveMachineAnnotationValueNow:
 		if !expired {
@@ -889,17 +891,8 @@ func (c *controller) manageMachinePreservation(ctx context.Context, machine *v1a
 		} else {
 			clone, node, err = c.stopPreservationIfActive(ctx, clone, node, true)
 		}
-	case machineutils.PreserveMachineAnnotationValueAutoPreserved:
-		if !failed {
-			clone, node, err = c.stopPreservationIfActive(ctx, clone, node, true)
-		} else {
-			clone, node, err = c.preserveMachine(ctx, clone, node, preserveAnnotationValue)
-		}
 	}
-	if err != nil {
-		return
-	}
-	if node == nil {
+	if err != nil || node == nil {
 		return
 	}
 	return c.updatePreserveAnnotationOnMachine(ctx, node.Annotations[machineutils.PreserveMachineAnnotationKey], clone)
