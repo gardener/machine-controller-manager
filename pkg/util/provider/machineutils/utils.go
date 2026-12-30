@@ -7,6 +7,7 @@ package machineutils
 
 import (
 	"context"
+	"errors"
 	"time"
 
 	"github.com/gardener/machine-controller-manager/pkg/apis/machine/v1alpha1"
@@ -14,6 +15,7 @@ import (
 	v1alpha1listers "github.com/gardener/machine-controller-manager/pkg/client/listers/machine/v1alpha1"
 	v1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/labels"
 	errorsutil "k8s.io/apimachinery/pkg/util/errors"
 	"k8s.io/apimachinery/pkg/util/sets"
 	"k8s.io/client-go/util/retry"
@@ -233,4 +235,27 @@ func UpdateMachineWithRetries(ctx context.Context, machineClient v1alpha1client.
 	}
 
 	return machine, retryErr
+}
+
+var (
+	// ErrMultipleMachineMatch is returned when more than one machine is backed by the same node.
+	ErrMultipleMachineMatch = errors.New("multiple machines matching node")
+	// ErrNoMachineMatch is returned when no machine is backed by the given node.
+	ErrNoMachineMatch = errors.New("no machines matching node found")
+)
+
+// GetMachineFromNode returns the single machine backed by the given node using the provided
+// machineLister. It returns [ErrNoMachineMatch] when no machine matches the node and
+// [ErrMultipleMachineMatch] when more than one does.
+func GetMachineFromNode(machineLister v1alpha1listers.MachineLister, nodeName string) (*v1alpha1.Machine, error) {
+	machines, err := machineLister.List(labels.SelectorFromSet(labels.Set{v1alpha1.NodeLabelKey: nodeName}))
+	if err != nil {
+		return nil, err
+	}
+	if len(machines) > 1 {
+		return nil, ErrMultipleMachineMatch
+	} else if len(machines) < 1 {
+		return nil, ErrNoMachineMatch
+	}
+	return machines[0], nil
 }

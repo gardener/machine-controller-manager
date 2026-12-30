@@ -264,7 +264,7 @@ spec:
                   type: object
                 type: array
               conditions:
-                description: Conditions of this machine, same as node
+                description: Conditions on this machine
                 items:
                   description: NodeCondition contains condition information for a
                     node.

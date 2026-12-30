@@ -612,12 +612,12 @@ var _ = Describe("machineDeployment", func() {
 		)
 	})
 
-	Describe("#updateMachineToMachineDeployment", func() {
+	Describe("#updateNodeToMachineDeployment", func() {
 		var (
 			testMachineDeployment *machinev1.MachineDeployment
 			testMachineSet        *machinev1.MachineSet
 			testMachine           *machinev1.Machine
-			updatedMachine        *machinev1.Machine
+			oldNode, curNode      *corev1.Node
 		)
 
 		BeforeEach(func() {
@@ -625,10 +625,8 @@ var _ = Describe("machineDeployment", func() {
 				ObjectMeta: metav1.ObjectMeta{
 					Name:      "MachineSet-test",
 					Namespace: testNamespace,
-					Labels: map[string]string{
-						"test-label": "test-label",
-					},
-					UID: "1234567",
+					Labels:    map[string]string{"test-label": "test-label"},
+					UID:       "1234567",
 					OwnerReferences: []metav1.OwnerReference{
 						{
 							Kind:       "MachineDeployment",
@@ -638,30 +636,10 @@ var _ = Describe("machineDeployment", func() {
 						},
 					},
 				},
-				TypeMeta: metav1.TypeMeta{
-					Kind:       "MachineSet",
-					APIVersion: "machine.sapcloud.io/v1alpha1",
-				},
+				TypeMeta: metav1.TypeMeta{Kind: "MachineSet", APIVersion: "machine.sapcloud.io/v1alpha1"},
 				Spec: machinev1.MachineSetSpec{
-					Replicas: 3,
-					Template: machinev1.MachineTemplateSpec{
-						ObjectMeta: metav1.ObjectMeta{
-							Labels: map[string]string{
-								"test-label": "test-label",
-							},
-						},
-						Spec: machinev1.MachineSpec{
-							Class: machinev1.ClassSpec{
-								Name: "MachineClass-test",
-								Kind: "MachineClass",
-							},
-						},
-					},
-					Selector: &metav1.LabelSelector{
-						MatchLabels: map[string]string{
-							"test-label": "test-label",
-						},
-					},
+					Replicas: 1,
+					Selector: &metav1.LabelSelector{MatchLabels: map[string]string{"test-label": "test-label"}},
 				},
 			}
 
@@ -669,19 +647,13 @@ var _ = Describe("machineDeployment", func() {
 				ObjectMeta: metav1.ObjectMeta{
 					Name:      "MachineDeployment-test",
 					Namespace: testNamespace,
-					Labels: map[string]string{
-						"test-label": "test-label",
-					},
-					UID: "1234567",
+					Labels:    map[string]string{"test-label": "test-label"},
+					UID:       "1234567",
 				},
-				TypeMeta: metav1.TypeMeta{
-					Kind:       "MachineDeployment",
-					APIVersion: "machine.sapcloud.io/v1alpha1",
-				},
+				TypeMeta: metav1.TypeMeta{Kind: "MachineDeployment", APIVersion: "machine.sapcloud.io/v1alpha1"},
 				Spec: machinev1.MachineDeploymentSpec{
-					Replicas: testMachineSet.Spec.Replicas,
-					Template: testMachineSet.Spec.Template,
-					Selector: testMachineSet.Spec.Selector.DeepCopy(),
+					Replicas: 1,
+					Selector: &metav1.LabelSelector{MatchLabels: map[string]string{"test-label": "test-label"}},
 				},
 			}
 
@@ -690,7 +662,8 @@ var _ = Describe("machineDeployment", func() {
 					Name:      "Machine-test",
 					Namespace: testNamespace,
 					Labels: map[string]string{
-						"test-label": "test-label",
+						"test-label":           "test-label",
+						machinev1.NodeLabelKey: "Node-test",
 					},
 					OwnerReferences: []metav1.OwnerReference{
 						{
@@ -701,14 +674,14 @@ var _ = Describe("machineDeployment", func() {
 						},
 					},
 				},
-				TypeMeta: metav1.TypeMeta{
-					Kind:       "Machine",
-					APIVersion: "machine.sapcloud.io/v1alpha1",
-				},
+				TypeMeta: metav1.TypeMeta{Kind: "Machine", APIVersion: "machine.sapcloud.io/v1alpha1"},
 			}
 
-			updatedMachine = testMachine.DeepCopy()
-			updatedMachine.Status.Conditions = []corev1.NodeCondition{
+			oldNode = &corev1.Node{
+				ObjectMeta: metav1.ObjectMeta{Name: "Node-test", Namespace: testNamespace},
+			}
+			curNode = oldNode.DeepCopy()
+			curNode.Status.Conditions = []corev1.NodeCondition{
 				{
 					Type:   machinev1.NodeInPlaceUpdate,
 					Status: corev1.ConditionTrue,
@@ -724,61 +697,27 @@ var _ = Describe("machineDeployment", func() {
 
 				preset()
 
-				objects := []runtime.Object{}
-				objects = append(objects, testMachineDeployment, testMachineSet)
+				objects := []runtime.Object{testMachineDeployment, testMachineSet, testMachine}
 				c, trackers := createController(stop, testNamespace, objects, nil, nil)
 
 				defer trackers.Stop()
 				waitForCacheSync(stop, c)
-				c.updateMachineToMachineDeployment(testMachine, updatedMachine)
+				c.updateNodeToMachineDeployment(oldNode, curNode)
 
 				waitForCacheSync(stop, c)
 				Expect(c.machineDeploymentQueue.Len()).To(Equal(queueLength))
 			},
-			Entry("not enqueue when no conditions are set",
-				func() {
-					updatedMachine.Status.Conditions = nil
-				}, 0,
+			Entry("enqueue when node InPlaceUpdate condition becomes UpdateSuccessful",
+				func() {}, 1,
 			),
-			Entry("not enqueue when condition reason is not UpdateSuccessful",
-				func() {
-					updatedMachine.Status.Conditions = []corev1.NodeCondition{
-						{
-							Type:   machinev1.NodeInPlaceUpdate,
-							Status: corev1.ConditionTrue,
-							Reason: machinev1.UpdateFailed,
-						},
-					}
-				}, 0,
+			Entry("not enqueue when condition was already UpdateSuccessful",
+				func() { oldNode.Status.Conditions = curNode.Status.Conditions }, 0,
 			),
-			Entry("enqueue when condition reason is UpdateSuccessful",
-				func() {
-					updatedMachine.Status.Conditions = []corev1.NodeCondition{
-						{
-							Type:   machinev1.NodeInPlaceUpdate,
-							Status: corev1.ConditionTrue,
-							Reason: machinev1.UpdateSuccessful,
-						},
-					}
-				}, 1,
+			Entry("not enqueue when condition is absent",
+				func() { curNode.Status.Conditions = nil }, 0,
 			),
-			Entry("should enqueue when condition reason is changed to UpdateSuccessful",
-				func() {
-					testMachine.Status.Conditions = []corev1.NodeCondition{
-						{
-							Type:   machinev1.NodeInPlaceUpdate,
-							Status: corev1.ConditionTrue,
-							Reason: machinev1.ReadyForUpdate,
-						},
-					}
-					updatedMachine.Status.Conditions = []corev1.NodeCondition{
-						{
-							Type:   machinev1.NodeInPlaceUpdate,
-							Status: corev1.ConditionTrue,
-							Reason: machinev1.UpdateSuccessful,
-						},
-					}
-				}, 1,
+			Entry("not enqueue when no machine backs the node",
+				func() { testMachine.Labels[machinev1.NodeLabelKey] = "other-node" }, 0,
 			),
 		)
 	})

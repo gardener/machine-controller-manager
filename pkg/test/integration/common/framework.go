@@ -2083,23 +2083,19 @@ func (c *IntegrationTestFramework) ControllerTests() {
 				gomega.Expect(err).To(gomega.BeNil())
 				gomega.Expect(node.Spec.Unschedulable).To(gomega.BeTrue())
 
-				ginkgo.By(fmt.Sprintf("Verify failure reason is propagated to machine status condition: %s", runningMachines[0].Name))
+				ginkgo.By(fmt.Sprintf("Verify failure reason is propagated to node InPlaceUpdate condition: %s", nodeName))
 				gomega.Eventually(
 					func() bool {
-						machine, err := c.ControlCluster.McmClient.MachineV1alpha1().Machines(controlClusterNamespace).Get(ctx, runningMachines[0].Name, metav1.GetOptions{})
+						node, err := c.TargetCluster.Clientset.CoreV1().Nodes().Get(ctx, nodeName, metav1.GetOptions{})
 						if err != nil {
 							return false
 						}
-						foundFailureCondition := false
-						for _, cond := range machine.Status.Conditions {
+						for _, cond := range node.Status.Conditions {
 							if cond.Type == v1alpha1.NodeInPlaceUpdate {
-								if strings.Contains(cond.Message, "simulated update failure for integration test") {
-									foundFailureCondition = true
-								}
-								break
+								return strings.Contains(cond.Message, "simulated update failure for integration test")
 							}
 						}
-						return foundFailureCondition
+						return false
 					},
 					c.timeout,
 					c.pollingInterval).Should(gomega.BeTrue())

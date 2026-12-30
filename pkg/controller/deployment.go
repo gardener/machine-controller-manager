@@ -237,27 +237,27 @@ func (c *controller) deleteMachineSetToDeployment(obj any) {
 	c.enqueueMachineDeployment(d)
 }
 
-// updateMachineToMachineDeployment will enqueue the machine deployment if the machine InPlaceUpdate node condition changes to UpdateSuccessful.
-func (c *controller) updateMachineToMachineDeployment(old, cur any) {
-	oldMachine, ok := old.(*v1alpha1.Machine)
+// updateNodeToMachineDeployment enqueues the machine deployment owning a node once the node's
+// InPlaceUpdate condition reports a successful update, so the deployment can transfer ownership
+//
+//	of the updated machine to the new machine set and continue scaling.
+func (c *controller) updateNodeToMachineDeployment(old, cur any) {
+	oldNode, ok := old.(*v1.Node)
+	if !ok {
+		return
+	}
+	curNode, ok := cur.(*v1.Node)
 	if !ok {
 		return
 	}
 
-	curMachine, ok := cur.(*v1alpha1.Machine)
-	if !ok {
-		return
-	}
-
-	oldMachineCondition := machineutils.GetMachineCondition(oldMachine, v1alpha1.NodeInPlaceUpdate)
-	currMachineCondition := machineutils.GetMachineCondition(curMachine, v1alpha1.NodeInPlaceUpdate)
-
-	oldMachineConditionReasonUpdateSuccessful := oldMachineCondition != nil && oldMachineCondition.Reason == v1alpha1.UpdateSuccessful
-	currMachineConditionReasonUpdateSuccessful := currMachineCondition != nil && currMachineCondition.Reason == v1alpha1.UpdateSuccessful
-
-	if !oldMachineConditionReasonUpdateSuccessful && currMachineConditionReasonUpdateSuccessful {
-		d := c.getMachineDeploymentForMachine(curMachine)
-		if d != nil {
+	if !nodeInPlaceUpdateSucceeded(oldNode) && nodeInPlaceUpdateSucceeded(curNode) {
+		machine, err := machineutils.GetMachineFromNode(c.machineLister, curNode.Name)
+		if err != nil {
+			klog.Infof("Could not get machine for node %q: %v; skipping reconciliation for InPlaceUpdate", curNode.Name, err)
+			return
+		}
+		if d := c.getMachineDeploymentForMachine(machine); d != nil {
 			c.enqueueMachineDeployment(d)
 		}
 	}

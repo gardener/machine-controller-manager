@@ -137,15 +137,15 @@ func (c *controller) syncMachineSets(ctx context.Context, oldMachineSets []*v1al
 		return err
 	}
 
-	machinesWithUpdateSuccessfulLabel := filterMachinesWithUpdateSuccessfulLabel(newMachines)
-	if len(machinesWithUpdateSuccessfulLabel) > 0 {
-		klog.V(3).Infof("Found %d machine(s) with label %q=%q in new machine set %q", len(machinesWithUpdateSuccessfulLabel), v1alpha1.LabelKeyNodeUpdateResult, v1alpha1.LabelValueNodeUpdateSuccessful, newMachineSet.Name)
+	machinesWithNodeUpdateSucceeded := c.filterMachinesWithNodeUpdateSucceeded(newMachines)
+	if len(machinesWithNodeUpdateSucceeded) > 0 {
+		klog.V(3).Infof("Found %d machine(s) with label %q=%q in new machine set %q", len(machinesWithNodeUpdateSucceeded), v1alpha1.LabelKeyNodeUpdateResult, v1alpha1.LabelValueNodeUpdateSuccessful, newMachineSet.Name)
 	}
 
-	if len(newMachines) > int(newMachineSet.Spec.Replicas) && len(machinesWithUpdateSuccessfulLabel) > 0 {
+	if len(newMachines) > int(newMachineSet.Spec.Replicas) && len(machinesWithNodeUpdateSucceeded) > 0 {
 		// scale up the new machine set to the number of machines with the update successful label.
 		// This is to ensure that the machines with moved to the new machine set when ownership is transferred is accounted.
-		scaleUpBy := min(len(machinesWithUpdateSuccessfulLabel), len(newMachines)-int(newMachineSet.Spec.Replicas))
+		scaleUpBy := min(len(machinesWithNodeUpdateSucceeded), len(newMachines)-int(newMachineSet.Spec.Replicas))
 		klog.V(3).Infof("scale up the new machine set %s by %d to %d replicas", newMachineSet.Name, scaleUpBy, newMachineSet.Spec.Replicas+int32(scaleUpBy)) // #nosec G115 (CWE-190) -- value already validated
 		_, _, err := c.scaleMachineSetAndRecordEvent(ctx, newMachineSet, newMachineSet.Spec.Replicas+int32(scaleUpBy), deployment)                           // #nosec G115 (CWE-190) -- value already validated
 		if err != nil {
@@ -154,7 +154,7 @@ func (c *controller) syncMachineSets(ctx context.Context, oldMachineSets []*v1al
 	}
 
 	// remove labels from the machines related to the inplace update.
-	for _, machine := range machinesWithUpdateSuccessfulLabel {
+	for _, machine := range machinesWithNodeUpdateSucceeded {
 		labelsToRemove := []string{
 			v1alpha1.LabelKeyNodeUpdateResult,
 		}
@@ -178,10 +178,11 @@ func (c *controller) syncMachineSets(ctx context.Context, oldMachineSets []*v1al
 			return fmt.Errorf("node label not found for machine %s: %w", newMachine.Name, err)
 		}
 
-		node, err := c.nodeLister.Get(nodeName)
+		n, err := c.nodeLister.Get(nodeName)
 		if err != nil {
 			return fmt.Errorf("failed to get node %s: %w", nodeName, err)
 		}
+		node := n.DeepCopy()
 
 		cond := nodeops.GetCondition(node, v1alpha1.NodeInPlaceUpdate)
 		if isUpdateNotSuccessful(cond, node.Labels) {
@@ -379,7 +380,7 @@ func (c *controller) transferMachinesFromOldToNewMachineSet(ctx context.Context,
 				return addedNewReplicasCount, fmt.Errorf("failed to get node %s for machine %s: %w", nodeName, oldMachine.Name, err)
 			}
 
-			cond := machineutils.GetMachineCondition(oldMachine, v1alpha1.NodeInPlaceUpdate)
+			cond := nodeops.GetCondition(node, v1alpha1.NodeInPlaceUpdate)
 			if isUpdateNotSuccessful(cond, node.Labels) || oldMachine.Status.CurrentStatus.Phase == v1alpha1.MachineInPlaceUpdating {
 				continue
 			}

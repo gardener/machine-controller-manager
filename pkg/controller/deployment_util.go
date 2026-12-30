@@ -767,19 +767,27 @@ func GetNewMachineSet(ctx context.Context, deployment *v1alpha1.MachineDeploymen
 	return FindNewMachineSet(deployment, rsList), nil
 }
 
-func filterMachinesWithUpdateSuccessfulLabel(machines []*v1alpha1.Machine) []*v1alpha1.Machine {
-	machinesWithUpdateSuccessfulLabel := make([]*v1alpha1.Machine, 0, len(machines))
+// filterMachinesWithNodeUpdateSucceeded returns machines whose backing node's InPlaceUpdate condition
+// confirms the in-place update succeeded.
+func (c *controller) filterMachinesWithNodeUpdateSucceeded(machines []*v1alpha1.Machine) []*v1alpha1.Machine {
+	machinesWithNodeUpdateSucceeded := make([]*v1alpha1.Machine, 0, len(machines))
 	for _, machine := range machines {
 		if labelValue, ok := machine.Labels[v1alpha1.LabelKeyNodeUpdateResult]; ok && labelValue == v1alpha1.LabelValueNodeUpdateSuccessful {
-			cond := machineutils.GetMachineCondition(machine, v1alpha1.NodeInPlaceUpdate)
-			// only consider machines with the update successful condition
-			if cond != nil && cond.Reason == v1alpha1.UpdateSuccessful {
-				machinesWithUpdateSuccessfulLabel = append(machinesWithUpdateSuccessfulLabel, machine)
+			nodeName, ok := machine.Labels[v1alpha1.NodeLabelKey]
+			if !ok {
+				continue
+			}
+			node, err := c.nodeLister.Get(nodeName)
+			if err != nil {
+				continue
+			}
+			if nodeInPlaceUpdateSucceeded(node) {
+				machinesWithNodeUpdateSucceeded = append(machinesWithNodeUpdateSucceeded, machine)
 			}
 		}
 	}
 
-	return machinesWithUpdateSuccessfulLabel
+	return machinesWithNodeUpdateSucceeded
 }
 
 // IsListFromClient returns an rsListFunc that wraps the given client.
@@ -1068,6 +1076,13 @@ func IsRollingUpdate(deployment *v1alpha1.MachineDeployment) bool {
 // IsInPlaceUpdate returns true if the strategy type is a inplace update.
 func IsInPlaceUpdate(deployment *v1alpha1.MachineDeployment) bool {
 	return deployment.Spec.Strategy.Type == v1alpha1.InPlaceUpdateMachineDeploymentStrategyType
+}
+
+// nodeInPlaceUpdateSucceeded reports whether the node carries the InPlaceUpdate condition with
+// reason UpdateSuccessful.
+func nodeInPlaceUpdateSucceeded(node *v1.Node) bool {
+	cond := nodeops.GetCondition(node, v1alpha1.NodeInPlaceUpdate)
+	return cond != nil && cond.Reason == v1alpha1.UpdateSuccessful
 }
 
 // MachineDeploymentComplete considers a deployment to be complete once all of its desired replicas

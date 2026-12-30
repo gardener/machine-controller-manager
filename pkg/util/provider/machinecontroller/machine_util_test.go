@@ -2518,6 +2518,35 @@ var _ = Describe("machine_util", func() {
 					expectedPhase: machinev1.MachineUnknown,
 				},
 			}),
+			Entry("Running machine is marked Unknown due to a node condition set via the machine's MachineConfiguration.NodeConditions", &data{
+				setup: setup{
+					machines: []*machinev1.Machine{
+						newMachine(
+							&machinev1.MachineTemplateSpec{
+								ObjectMeta: *newObjectMeta(&metav1.ObjectMeta{GenerateName: machineSet1Deploy1}, 0),
+								Spec: machinev1.MachineSpec{
+									MachineConfiguration: &machinev1.MachineConfiguration{
+										NodeConditions: ptr.To("FrequentKubeletRestart"),
+									},
+								},
+							},
+							&machinev1.MachineStatus{CurrentStatus: machinev1.CurrentStatus{Phase: machinev1.MachineRunning, LastUpdateTime: metav1.Now()}},
+							nil, nil, map[string]string{machinev1.NodeLabelKey: "node-0"}, true, metav1.Now()),
+					},
+					nodes: []*corev1.Node{
+						newNode(1, nil, nil, &corev1.NodeSpec{}, &corev1.NodeStatus{Phase: corev1.NodeRunning, Conditions: []corev1.NodeCondition{
+							{Type: corev1.NodeReady, Status: corev1.ConditionTrue},
+							{Type: "FrequentKubeletRestart", Status: corev1.ConditionTrue},
+						}}),
+					},
+					targetMachineName: machineSet1Deploy1 + "-" + "0",
+				},
+				expect: expect{
+					retryPeriod:   machineutils.ShortRetry,
+					err:           errSuccessfulPhaseUpdate,
+					expectedPhase: machinev1.MachineUnknown,
+				},
+			}),
 			Entry("Running machine should be marked Unknown if node object not found", &data{
 				setup: setup{
 					machines: []*machinev1.Machine{

@@ -101,7 +101,7 @@ type MachineStatus struct {
 	// +optional
 	Addresses []corev1.NodeAddress `json:"addresses,omitempty"`
 
-	// Conditions of this machine, same as node
+	// Conditions on this machine
 	Conditions []corev1.NodeCondition `json:"conditions,omitempty"`
 
 	// Last operation refers to the status of the last operation performed

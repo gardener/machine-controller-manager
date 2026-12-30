@@ -2312,7 +2312,7 @@ or CNI, and their order may change. Clients must not assume this field stays in 
 </em>
 </td>
 <td>
-<p>Conditions of this machine, same as node</p>
+<p>Conditions on this machine</p>
 </td>
 </tr>
 <tr>
