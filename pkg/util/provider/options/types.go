@@ -91,7 +91,7 @@ type SafetyOptions struct {
 	// beyond which it forcefully deletes machine
 	MachineDrainTimeout metav1.Duration
 	// DisableMachineDrainTimeout if set to true, drain timeout will be ignored,
-	// preventing forceful deletion of pods and machine upon drain timeout.
+	// preventing forceful deletion of pods and machine.
 	DisableMachineDrainTimeout bool
 	// Timeout (in duration) used while in-place updating of a machine,
 	// beyond which it is declared as failed

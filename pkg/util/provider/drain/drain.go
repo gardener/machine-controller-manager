@@ -269,7 +269,6 @@ func (p *podProvider) PodsForNode(_ context.Context, nodeName string) ([]corev1.
 // RunDrain runs the 'drain' command
 func (o *Options) RunDrain(ctx context.Context) error {
 	o.drainStartedOn = time.Now()
-	// separate drain context to function to decide which cancelFn to use.
 	drainContext, cancelFn := o.getDrainContext(ctx)
 	klog.V(4).Infof(
 		"Machine drain started on %s for %q",
@@ -307,7 +306,7 @@ func (o *Options) getDrainContext(ctx context.Context) (context.Context, context
 		// indefinitely wait for the context to be canceled or returned to never continue with the pod eviction.
 		return context.WithCancel(ctx)
 	}
-	// if the flag DisableDrainTimeout is not enabled it should add the default timeout of 2 hours until force evicting pods from the node.
+	// if the flag DisableDrainTimeout is not enabled it adds the machineDrainTimeout before force evicting pods from the node.
 	return context.WithDeadline(ctx, o.drainStartedOn.Add(o.Timeout))
 }
 
@@ -547,7 +546,7 @@ func (o *Options) evictPods(ctx context.Context, attemptEvict bool, pods []corev
 	returnCh := make(chan error, len(pods))
 	defer close(returnCh)
 
-	if o.ForceDeletePods || o.SkipVolumeDetach {
+	if !o.DisableDrainTimeout && (o.ForceDeletePods || o.SkipVolumeDetach) {
 		podsToDrain := make([]*corev1.Pod, len(pods))
 		for i := range pods {
 			podsToDrain[i] = &pods[i]
@@ -1104,8 +1103,7 @@ func (o *Options) evictPodWithoutPVInternal(ctx context.Context, attemptEvict bo
 		pod.Spec.NodeName,
 	)
 
-	// set nretries always to minimum 1 to try pod eviction at least once
-	nretries := max(1, int(o.MaxEvictRetries))
+	nretries := int(o.MaxEvictRetries)
 	for i := 0; ; i++ {
 		if i >= nretries {
 			// do not force delete pods if DisableDrainTimeout is set to true.

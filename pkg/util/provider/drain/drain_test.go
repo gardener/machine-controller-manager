@@ -1010,7 +1010,7 @@ var _ = Describe("drain", func() {
 			drain.podLister = fakePodLister
 			drain.podSynced = podSynced
 			drain.SetPodProvider(&podProvider{Lister: fakePodLister})
-			drain.MaxEvictRetries = 0
+			drain.MaxEvictRetries = 1
 			drain.DisableDrainTimeout = true
 
 			err := drain.RunDrain(ctx)
@@ -1062,7 +1062,7 @@ var _ = Describe("drain", func() {
 			drain.podLister = fakePodLister
 			drain.podSynced = podSynced
 			drain.SetPodProvider(&podProvider{Lister: fakePodLister})
-			drain.MaxEvictRetries = 0
+			drain.MaxEvictRetries = 1
 			drain.DisableDrainTimeout = false
 
 			err := drain.RunDrain(ctx)

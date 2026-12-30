@@ -1563,7 +1563,6 @@ func (c *controller) drainNodeForInPlace(ctx context.Context, machine *v1alpha1.
 		c.podSynced,
 	)
 
-	// set DisableDrainTimeout to the same values as from the parameter to check for it inside the drain process.
 	drainOptions.DisableDrainTimeout = c.safetyOptions.DisableMachineDrainTimeout
 
 	klog.V(3).Infof("(drainNode) Invoking RunDrain, forceDeletePods: %t, timeOutDuration: %s", forceDeletePods, timeOutDuration)
@@ -1754,7 +1753,6 @@ func (c *controller) drainNode(ctx context.Context, deleteMachineRequest *driver
 		c.podSynced,
 	)
 
-	// set DisableDrainTimeout to the same values as from the parameter to check for it inside the drain process.
 	drainOptions.DisableDrainTimeout = c.safetyOptions.DisableMachineDrainTimeout
 
 	klog.V(3).Infof("(drainNode) Invoking RunDrain, forceDeleteMachine: %t, forceDeletePods: %t, timeOutDuration: %s", forceDeletePods, forceDeleteMachine, timeOutDuration)
@@ -2811,7 +2809,6 @@ func (c *controller) drainPreservedNode(ctx context.Context, machine *v1alpha1.M
 		c.podSynced,
 	)
 
-	// need to add the flag to the drainOptions to handle it in the drain process
 	drainOptions.DisableDrainTimeout = c.safetyOptions.DisableMachineDrainTimeout
 
 	klog.V(3).Infof("(drainPreservedNode) Invoking RunDrain, timeOutDuration: %s", timeOutDuration)
