@@ -132,25 +132,20 @@ func (c *controller) rolloutInPlace(ctx context.Context, d *v1alpha1.MachineDepl
 
 // syncMachineSets syncs the machine sets by scaling up the new machine set and scaling down the old machine sets to the required replicas.
 func (c *controller) syncMachineSets(ctx context.Context, oldMachineSets []*v1alpha1.MachineSet, newMachineSet *v1alpha1.MachineSet, deployment *v1alpha1.MachineDeployment) error {
-	// In-place rollout reads node conditions from the target cluster; without a node lister it cannot proceed.
-	if c.nodeLister == nil {
-		return fmt.Errorf("cannot perform in-place rollout for machine deployment %q: target node lister is not configured", deployment.Name)
-	}
-
 	newMachines, err := c.machineLister.List(labels.SelectorFromSet(newMachineSet.Spec.Selector.MatchLabels))
 	if err != nil {
 		return err
 	}
 
-	machinesWithUpdateSuccessfulLabel := c.filterMachinesWithUpdateSuccessfulLabel(newMachines)
-	if len(machinesWithUpdateSuccessfulLabel) > 0 {
-		klog.V(3).Infof("Found %d machine(s) with label %q=%q in new machine set %q", len(machinesWithUpdateSuccessfulLabel), v1alpha1.LabelKeyNodeUpdateResult, v1alpha1.LabelValueNodeUpdateSuccessful, newMachineSet.Name)
+	machinesWithNodeUpdateSucceeded := c.filterMachinesWithNodeUpdateSucceeded(newMachines)
+	if len(machinesWithNodeUpdateSucceeded) > 0 {
+		klog.V(3).Infof("Found %d machine(s) with label %q=%q in new machine set %q", len(machinesWithNodeUpdateSucceeded), v1alpha1.LabelKeyNodeUpdateResult, v1alpha1.LabelValueNodeUpdateSuccessful, newMachineSet.Name)
 	}
 
-	if len(newMachines) > int(newMachineSet.Spec.Replicas) && len(machinesWithUpdateSuccessfulLabel) > 0 {
+	if len(newMachines) > int(newMachineSet.Spec.Replicas) && len(machinesWithNodeUpdateSucceeded) > 0 {
 		// scale up the new machine set to the number of machines with the update successful label.
 		// This is to ensure that the machines with moved to the new machine set when ownership is transferred is accounted.
-		scaleUpBy := min(len(machinesWithUpdateSuccessfulLabel), len(newMachines)-int(newMachineSet.Spec.Replicas))
+		scaleUpBy := min(len(machinesWithNodeUpdateSucceeded), len(newMachines)-int(newMachineSet.Spec.Replicas))
 		klog.V(3).Infof("scale up the new machine set %s by %d to %d replicas", newMachineSet.Name, scaleUpBy, newMachineSet.Spec.Replicas+int32(scaleUpBy)) // #nosec G115 (CWE-190) -- value already validated
 		_, _, err := c.scaleMachineSetAndRecordEvent(ctx, newMachineSet, newMachineSet.Spec.Replicas+int32(scaleUpBy), deployment)                           // #nosec G115 (CWE-190) -- value already validated
 		if err != nil {
@@ -159,7 +154,7 @@ func (c *controller) syncMachineSets(ctx context.Context, oldMachineSets []*v1al
 	}
 
 	// remove labels from the machines related to the inplace update.
-	for _, machine := range machinesWithUpdateSuccessfulLabel {
+	for _, machine := range machinesWithNodeUpdateSucceeded {
 		labelsToRemove := []string{
 			v1alpha1.LabelKeyNodeUpdateResult,
 		}

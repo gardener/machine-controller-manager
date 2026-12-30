@@ -767,8 +767,10 @@ func GetNewMachineSet(ctx context.Context, deployment *v1alpha1.MachineDeploymen
 	return FindNewMachineSet(deployment, rsList), nil
 }
 
-func (c *controller) filterMachinesWithUpdateSuccessfulLabel(machines []*v1alpha1.Machine) []*v1alpha1.Machine {
-	machinesWithUpdateSuccessfulLabel := make([]*v1alpha1.Machine, 0, len(machines))
+// filterMachinesWithNodeUpdateSucceeded returns machines whose backing node's InPlaceUpdate condition
+// confirms the in-place update succeeded.
+func (c *controller) filterMachinesWithNodeUpdateSucceeded(machines []*v1alpha1.Machine) []*v1alpha1.Machine {
+	machinesWithNodeUpdateSucceeded := make([]*v1alpha1.Machine, 0, len(machines))
 	for _, machine := range machines {
 		if labelValue, ok := machine.Labels[v1alpha1.LabelKeyNodeUpdateResult]; ok && labelValue == v1alpha1.LabelValueNodeUpdateSuccessful {
 			nodeName, ok := machine.Labels[v1alpha1.NodeLabelKey]
@@ -780,12 +782,12 @@ func (c *controller) filterMachinesWithUpdateSuccessfulLabel(machines []*v1alpha
 				continue
 			}
 			if nodeInPlaceUpdateSucceeded(node) {
-				machinesWithUpdateSuccessfulLabel = append(machinesWithUpdateSuccessfulLabel, machine)
+				machinesWithNodeUpdateSucceeded = append(machinesWithNodeUpdateSucceeded, machine)
 			}
 		}
 	}
 
-	return machinesWithUpdateSuccessfulLabel
+	return machinesWithNodeUpdateSucceeded
 }
 
 // IsListFromClient returns an rsListFunc that wraps the given client.

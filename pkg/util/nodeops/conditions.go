@@ -117,8 +117,8 @@ func UpdateNodeConditions(ctx context.Context, c clientset.Interface, nodeName s
 // NodeConditionsHaveChanged reports whether any node condition was added, removed, or had its
 // status changed between oldConditions and newConditions. For [v1alpha1.NodeInPlaceUpdate] a
 // Reason change is also treated as a change. Additionally returns a summary of the status
-// transitions of conditions whose type is in relevantConditions
-func NodeConditionsHaveChanged(oldConditions, newConditions []v1.NodeCondition, relevantConditions sets.Set[v1.NodeConditionType]) (bool, string) {
+// transitions of conditions belonging to nodeHealthConditions
+func NodeConditionsHaveChanged(oldConditions, newConditions []v1.NodeCondition, nodeHealthConditions sets.Set[v1.NodeConditionType]) (bool, string) {
 	oldByType := make(map[v1.NodeConditionType]v1.NodeCondition, len(oldConditions))
 	for _, c := range oldConditions {
 		oldByType[c.Type] = c
@@ -130,11 +130,16 @@ func NodeConditionsHaveChanged(oldConditions, newConditions []v1.NodeCondition, 
 
 	changed := len(oldConditions) != len(newConditions)
 	for _, c := range newConditions {
+		if changed {
+			break
+		}
 		oldC, exists := oldByType[c.Type]
 		if !exists || oldC.Status != c.Status || (c.Type == v1alpha1.NodeInPlaceUpdate && oldC.Reason != c.Reason) {
 			changed = true
-			break
 		}
+	}
+	if !changed {
+		return false, ""
 	}
 
 	status := func(byType map[v1.NodeConditionType]v1.NodeCondition, t v1.NodeConditionType) string {
@@ -143,11 +148,11 @@ func NodeConditionsHaveChanged(oldConditions, newConditions []v1.NodeCondition, 
 		}
 		return "<none>"
 	}
-	var healthChanges []string
-	for t := range relevantConditions {
+	var conditionChanges []string
+	for t := range nodeHealthConditions {
 		if from, to := status(oldByType, t), status(newByType, t); from != to {
-			healthChanges = append(healthChanges, fmt.Sprintf("%s: changed from %s to %s", t, from, to))
+			conditionChanges = append(conditionChanges, fmt.Sprintf("%s: changed from %s to %s", t, from, to))
 		}
 	}
-	return changed, strings.Join(healthChanges, ", ")
+	return true, strings.Join(conditionChanges, ", ")
 }

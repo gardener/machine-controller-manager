@@ -238,7 +238,9 @@ func (c *controller) deleteMachineSetToDeployment(obj any) {
 }
 
 // updateNodeToMachineDeployment enqueues the machine deployment owning a node once the node's
-// InPlaceUpdate condition reports a successful update.
+// InPlaceUpdate condition reports a successful update, so the deployment can transfer ownership
+//
+//	of the updated machine to the new machine set and continue scaling.
 func (c *controller) updateNodeToMachineDeployment(old, cur any) {
 	oldNode, ok := old.(*v1.Node)
 	if !ok {
